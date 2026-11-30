@@ -6,14 +6,23 @@ import {
   Calendar,
   ChevronDown,
   ArrowUpDown,
+  Activity,
+  BarChart3,
 } from 'lucide-react'
-import type { Movimiento, Participante } from '../types'
+import type { CicloFlujoCaja, Movimiento, Participante } from '../types'
 import { calcularBalance, calcularReparto, formatearMoneda } from '../utils/calculations'
 import { StorageService } from '../utils/storage'
+import { CiclosFlujoCajaView } from './CiclosFlujoCajaView'
 
 interface CierrePeriodoViewProps {
   movimientos: Movimiento[]
   participantes: Participante[]
+  ciclosFlujo?: CicloFlujoCaja[]
+  usuarioActual?: Participante | null
+  tableFlujoMissing?: boolean
+  onCrearCicloFlujo?: (ciclo: CicloFlujoCaja) => Promise<void>
+  onActualizarCicloFlujo?: (ciclo: CicloFlujoCaja) => Promise<void>
+  onEliminarCicloFlujo?: (id: string) => Promise<void>
 }
 
 const MESES = [
@@ -34,7 +43,14 @@ const MESES = [
 export const CierrePeriodoView: React.FC<CierrePeriodoViewProps> = ({
   movimientos,
   participantes,
+  ciclosFlujo = [],
+  usuarioActual = null,
+  tableFlujoMissing = false,
+  onCrearCicloFlujo,
+  onActualizarCicloFlujo,
+  onEliminarCicloFlujo,
 }) => {
+  const [subVista, setSubVista] = useState<'mensual' | 'flujo'>('mensual')
   const hoy = new Date()
   const [todosLosMeses, setTodosLosMeses] = useState<boolean>(false)
   const [mesesSeleccionados, setMesesSeleccionados] = useState<number[]>([hoy.getMonth()])
@@ -186,6 +202,66 @@ export const CierrePeriodoView: React.FC<CierrePeriodoViewProps> = ({
 
   return (
     <div className="space-y-6">
+      {/* Sub-navegación de Cierre & Reportes */}
+      <div className="flex flex-wrap items-center gap-2 bg-white p-2 rounded-2xl border border-slate-200/80 shadow-xs w-fit print:hidden">
+        <button
+          type="button"
+          onClick={() => setSubVista('mensual')}
+          className={`inline-flex items-center gap-2 px-4 py-2 rounded-xl text-xs sm:text-sm font-bold transition-all cursor-pointer ${
+            subVista === 'mensual'
+              ? 'bg-indigo-600 text-white shadow-xs'
+              : 'text-slate-600 hover:bg-slate-100'
+          }`}
+        >
+          <BarChart3 className="w-4 h-4" />
+          Cierre Mensual
+        </button>
+        <button
+          type="button"
+          onClick={() => setSubVista('flujo')}
+          className={`inline-flex items-center gap-2 px-4 py-2 rounded-xl text-xs sm:text-sm font-bold transition-all cursor-pointer ${
+            subVista === 'flujo'
+              ? 'bg-indigo-600 text-white shadow-xs'
+              : 'text-slate-600 hover:bg-slate-100'
+          }`}
+        >
+          <Activity className="w-4 h-4" />
+          Ciclos de Flujo de Caja
+          {ciclosFlujo.filter((c) => c.estado === 'ACTIVO').length > 0 && (
+            <span
+              className={`px-1.5 py-0.5 rounded-full text-[10px] font-black ${
+                subVista === 'flujo'
+                  ? 'bg-white/20 text-white'
+                  : 'bg-indigo-100 text-indigo-700'
+              }`}
+            >
+              {ciclosFlujo.filter((c) => c.estado === 'ACTIVO').length}
+            </span>
+          )}
+        </button>
+      </div>
+
+      {subVista === 'flujo' && (
+        <CiclosFlujoCajaView
+          ciclosFlujo={ciclosFlujo}
+          movimientos={movimientos}
+          participantes={participantes}
+          usuarioActual={usuarioActual}
+          tableMissing={tableFlujoMissing}
+          onCrearCiclo={async (c) => {
+            if (onCrearCicloFlujo) await onCrearCicloFlujo(c)
+          }}
+          onActualizarCiclo={async (c) => {
+            if (onActualizarCicloFlujo) await onActualizarCicloFlujo(c)
+          }}
+          onEliminarCiclo={async (id) => {
+            if (onEliminarCicloFlujo) await onEliminarCicloFlujo(id)
+          }}
+        />
+      )}
+
+      {subVista === 'mensual' && (
+        <>
       {/* Controles de Selección de Periodo y Ordenamiento */}
       <div className="bg-white p-4 rounded-2xl border border-slate-200/80 shadow-xs flex flex-col md:flex-row md:items-center justify-between gap-4 print:hidden">
         <div className="flex flex-wrap items-center gap-2.5">
@@ -392,6 +468,8 @@ export const CierrePeriodoView: React.FC<CierrePeriodoViewProps> = ({
           Total de movimientos analizados en el periodo: {movimientosDelMes.length} • Generado con vigencia auditada.
         </div>
       </div>
+        </>
+      )}
     </div>
   )
 }

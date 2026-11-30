@@ -15,9 +15,18 @@ import {
   Plus,
   Trash2,
   Calculator,
+  Users,
+  RefreshCw,
+  ArrowLeftRight,
 } from 'lucide-react'
-import type { Movimiento, Participante, DesgloseCompraLugar } from '../types'
-import { formatearMoneda } from '../utils/calculations'
+import type {
+  Movimiento,
+  Participante,
+  DesgloseCompraLugar,
+  ConfigReparto,
+  AporteAdicional,
+} from '../types'
+import { calcularReparto, formatearMoneda } from '../utils/calculations'
 import { comprimirImagen } from '../utils/imageHelper'
 
 interface EditarMovimientoModalProps {
@@ -25,6 +34,7 @@ interface EditarMovimientoModalProps {
   isOpen: boolean
   onClose: () => void
   participantes: Participante[]
+  configs?: ConfigReparto[]
   onGuardarEdicion: (movimientoActualizado: Movimiento) => void
 }
 
@@ -35,14 +45,18 @@ export const EditarMovimientoModal: React.FC<EditarMovimientoModalProps> = ({
   isOpen,
   onClose,
   participantes,
+  configs = [],
   onGuardarEdicion,
 }) => {
+  const [tipo, setTipo] = useState<'GANAR' | 'COMPRAR'>('GANAR')
   const [fecha, setFecha] = useState('')
   const [descripcion, setDescripcion] = useState('')
   const [registradoPor, setRegistradoPor] = useState('')
 
   // Campos para GANAR
   const [montoGanado, setMontoGanado] = useState<number | ''>('')
+  const [origenGanancia, setOrigenGanancia] = useState<'RECAUDACION' | 'SOBRANTE_COMPRA'>('RECAUDACION')
+  const [usarPorcentajesVigentes, setUsarPorcentajesVigentes] = useState(false)
   const [periodoDesde, setPeriodoDesde] = useState('')
   const [periodoHasta, setPeriodoHasta] = useState('')
 
@@ -68,14 +82,39 @@ export const EditarMovimientoModal: React.FC<EditarMovimientoModalProps> = ({
   // Cargar datos cuando se abre el modal
   useEffect(() => {
     if (movimiento) {
+      setTipo(movimiento.tipo)
       setFecha(movimiento.fecha)
       setDescripcion(movimiento.descripcion || '')
       setRegistradoPor(movimiento.registrado_por)
 
+      const fotos =
+        movimiento.comprobantes && movimiento.comprobantes.length > 0
+          ? [...movimiento.comprobantes]
+          : movimiento.comprobante_url
+          ? [movimiento.comprobante_url]
+          : []
+      setComprobantes(fotos)
+
       if (movimiento.tipo === 'GANAR') {
         setMontoGanado(movimiento.monto_ganado ?? '')
+        setOrigenGanancia(movimiento.origen_ganancia || 'RECAUDACION')
+        setUsarPorcentajesVigentes(
+          !(movimiento.snapshot_porcentajes && movimiento.snapshot_porcentajes.length > 0)
+        )
         setPeriodoDesde(movimiento.periodo_desde || '')
         setPeriodoHasta(movimiento.periodo_hasta || '')
+
+        // Limpiar valores de compra por si se cambia de tipo
+        setMontoAsignado('')
+        setTotalBoletaGasto('')
+        setResultadoCompra('EXACTO')
+        setMontoAdicional('')
+        setMontoSobrante('')
+        setQuienAportoAdicional(participantes[0]?.id || '')
+        setDestinoSobrante('CAJA')
+        setProveedor('')
+        setDesgloseLugares([])
+        setMostrarDesgloseLugares(false)
       } else {
         const asignado = movimiento.monto_asignado ?? 0
         const adicional = movimiento.monto_adicional ?? 0
@@ -120,13 +159,12 @@ export const EditarMovimientoModal: React.FC<EditarMovimientoModalProps> = ({
           setMostrarDesgloseLugares(false)
         }
 
-        const fotos =
-          movimiento.comprobantes && movimiento.comprobantes.length > 0
-            ? [...movimiento.comprobantes]
-            : movimiento.comprobante_url
-            ? [movimiento.comprobante_url]
-            : []
-        setComprobantes(fotos)
+        // Inicializar valores de ganancia por si se cambia de tipo
+        setMontoGanado('')
+        setOrigenGanancia('RECAUDACION')
+        setUsarPorcentajesVigentes(true)
+        setPeriodoDesde('')
+        setPeriodoHasta('')
       }
     }
   }, [movimiento, isOpen, participantes])
@@ -270,6 +308,65 @@ export const EditarMovimientoModal: React.FC<EditarMovimientoModalProps> = ({
     return p ? p.nombre : 'Socio'
   }, [participantes, quienAportoAdicional])
 
+  // Configuración vigente según el origen de ganancia
+  const configVigenteGanar = useMemo(() => {
+    const cfgGan = configs.find((c) => c.tipo === 'ganancia')
+    const cfgSob = configs.find((c) => c.tipo === 'sobrante')
+    return origenGanancia === 'SOBRANTE_COMPRA' ? cfgSob || cfgGan : cfgGan
+  }, [configs, origenGanancia])
+
+  const tieneSnapshotOriginal = Boolean(
+    movimiento &&
+      movimiento.tipo === 'GANAR' &&
+      (movimiento.origen_ganancia || 'RECAUDACION') === origenGanancia &&
+      movimiento.snapshot_porcentajes &&
+      movimiento.snapshot_porcentajes.length > 0
+  )
+
+  const porcentajesAplicables = useMemo(() => {
+    if (!usarPorcentajesVigentes && tieneSnapshotOriginal && movimiento?.snapshot_porcentajes) {
+      return movimiento.snapshot_porcentajes
+    }
+    if (configVigenteGanar?.detalles && configVigenteGanar.detalles.length > 0) {
+      return configVigenteGanar.detalles
+    }
+    return movimiento?.snapshot_porcentajes || []
+  }, [usarPorcentajesVigentes, tieneSnapshotOriginal, movimiento, configVigenteGanar])
+
+  const repartoRecalculado = useMemo(() => {
+    const monto = typeof montoGanado === 'number' ? montoGanado : 0
+    if (monto <= 0 || porcentajesAplicables.length === 0) return []
+    return calcularReparto(monto, porcentajesAplicables)
+  }, [montoGanado, porcentajesAplicables])
+
+  const handleCambiarTipo = (nuevoTipo: 'GANAR' | 'COMPRAR') => {
+    if (nuevoTipo === tipo) return
+    setTipo(nuevoTipo)
+
+    if (nuevoTipo === 'COMPRAR') {
+      // Pre-llenar monto si venía de GANAR y aún no hay monto en COMPRAR
+      const montoPrevio = typeof montoGanado === 'number' && montoGanado > 0 ? montoGanado : 0
+      if (montoPrevio > 0 && totalBoletaGasto === '' && (montoAsignado === '' || montoAsignado === 0)) {
+        setMontoAsignado(montoPrevio)
+        setTotalBoletaGasto(montoPrevio)
+        setResultadoCompra('EXACTO')
+        setMontoAdicional('')
+        setMontoSobrante('')
+      }
+      if (!quienAportoAdicional && participantes[0]?.id) {
+        setQuienAportoAdicional(participantes[0].id)
+      }
+    } else {
+      // Pre-llenar monto ganado si venía de COMPRAR y aún no hay montoGanado
+      if (montoGanado === '') {
+        const montoPrevio = totalGastadoReal > 0 ? totalGastadoReal : valorAsignado
+        if (montoPrevio > 0) {
+          setMontoGanado(montoPrevio)
+        }
+      }
+    }
+  }
+
   const handleProcesarFoto = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const files = e.target.files
     if (!files || files.length === 0) return
@@ -302,7 +399,7 @@ export const EditarMovimientoModal: React.FC<EditarMovimientoModalProps> = ({
 
     if (!movimiento) return
 
-    if (movimiento.tipo === 'GANAR') {
+    if (tipo === 'GANAR') {
       const ganado = typeof montoGanado === 'number' ? montoGanado : 0
       if (ganado <= 0) {
         alert('Por favor ingresa un monto válido mayor a 0.')
@@ -311,12 +408,37 @@ export const EditarMovimientoModal: React.FC<EditarMovimientoModalProps> = ({
 
       const actualizado: Movimiento = {
         ...movimiento,
+        tipo: 'GANAR',
         fecha,
-        descripcion: descripcion.trim(),
+        descripcion:
+          descripcion.trim() ||
+          (origenGanancia === 'SOBRANTE_COMPRA'
+            ? 'Distribución de sobrante'
+            : 'Recaudación de máquina expendedora'),
         registrado_por: registradoPor,
         monto_ganado: ganado,
+        origen_ganancia: origenGanancia,
+        snapshot_porcentajes: porcentajesAplicables,
+        reparto: repartoRecalculado,
         periodo_desde: periodoDesde || undefined,
         periodo_hasta: periodoHasta || undefined,
+        comprobante_url: comprobantes.length > 0 ? comprobantes[0] : undefined,
+        comprobantes: comprobantes.length > 0 ? comprobantes : undefined,
+        // Limpiar campos exclusivos de COMPRAR
+        monto_asignado: undefined,
+        monto_adicional: undefined,
+        monto_sobrante: undefined,
+        total_gastado: undefined,
+        proveedor: undefined,
+        proveedores: undefined,
+        desglose_lugares: undefined,
+        destino_sobrante: undefined,
+        quien_aporto_adicional: undefined,
+        aportes_adicionales: undefined,
+        deudas_socios: undefined,
+        aporte_devuelto: undefined,
+        fecha_devolucion_aporte: undefined,
+        devuelto_por: undefined,
       }
 
       onGuardarEdicion(actualizado)
@@ -349,8 +471,43 @@ export const EditarMovimientoModal: React.FC<EditarMovimientoModalProps> = ({
         proveedoresArray = proveedorFinal.split(',').map((p) => p.trim()).filter(Boolean)
       }
 
+      const adicionalFinal = resultadoCompra === 'ADICIONAL' ? valorAdicional : 0
+      const sobranteFinal = resultadoCompra === 'SOBRANTE' ? valorSobrante : 0
+
+      // Recalcular aportes_adicionales manteniendo estado de devolución solo si no cambió el aportante ni el monto
+      let nuevosAportes: AporteAdicional[] | undefined = undefined
+      const aportePrevio = movimiento.aportes_adicionales?.[0]
+      const mismoAporte =
+        movimiento.tipo === 'COMPRAR' &&
+        (movimiento.monto_adicional ?? 0) === adicionalFinal &&
+        movimiento.quien_aporto_adicional === quienAportoAdicional
+
+      if (adicionalFinal > 0) {
+        if (mismoAporte && aportePrevio) {
+          nuevosAportes = [aportePrevio]
+        } else {
+          nuevosAportes = [
+            {
+              id: aportePrevio?.id || `ap-${movimiento.id}`,
+              participante_id: quienAportoAdicional,
+              monto: adicionalFinal,
+              estado: 'PENDIENTE',
+            },
+          ]
+        }
+      }
+
+      // Si cambió el monto adicional o quién aportó, limpiar deudas_socios para que se recalculen
+      const nuevasDeudas =
+        adicionalFinal <= 0
+          ? []
+          : mismoAporte
+          ? movimiento.deudas_socios
+          : undefined
+
       const actualizado: Movimiento = {
         ...movimiento,
+        tipo: 'COMPRAR',
         fecha,
         descripcion: descripcion.trim() || 'Compra de mercadería',
         registrado_por: registradoPor,
@@ -358,13 +515,25 @@ export const EditarMovimientoModal: React.FC<EditarMovimientoModalProps> = ({
         proveedores: proveedoresArray.length > 0 ? proveedoresArray : undefined,
         desglose_lugares: lugaresFiltrados.length > 0 ? lugaresFiltrados : undefined,
         monto_asignado: valorAsignado,
-        monto_adicional: resultadoCompra === 'ADICIONAL' ? valorAdicional : 0,
-        quien_aporto_adicional:
-          resultadoCompra === 'ADICIONAL' && valorAdicional > 0 ? quienAportoAdicional : undefined,
-        monto_sobrante: resultadoCompra === 'SOBRANTE' ? valorSobrante : 0,
-        destino_sobrante: resultadoCompra === 'SOBRANTE' && valorSobrante > 0 ? destinoSobrante : 'NINGUNO',
+        monto_adicional: adicionalFinal,
+        quien_aporto_adicional: adicionalFinal > 0 ? quienAportoAdicional : undefined,
+        aportes_adicionales: nuevosAportes,
+        deudas_socios: nuevasDeudas,
+        aporte_devuelto: mismoAporte ? movimiento.aporte_devuelto : undefined,
+        fecha_devolucion_aporte: mismoAporte ? movimiento.fecha_devolucion_aporte : undefined,
+        devuelto_por: mismoAporte ? movimiento.devuelto_por : undefined,
+        monto_sobrante: sobranteFinal,
+        destino_sobrante: sobranteFinal > 0 ? destinoSobrante : 'NINGUNO',
         total_gastado: totalGastadoReal,
-        comprobantes,
+        comprobante_url: comprobantes.length > 0 ? comprobantes[0] : undefined,
+        comprobantes: comprobantes.length > 0 ? comprobantes : undefined,
+        // Limpiar campos exclusivos de GANAR
+        monto_ganado: undefined,
+        periodo_desde: undefined,
+        periodo_hasta: undefined,
+        origen_ganancia: undefined,
+        reparto: undefined,
+        snapshot_porcentajes: undefined,
       }
 
       onGuardarEdicion(actualizado)
@@ -374,7 +543,7 @@ export const EditarMovimientoModal: React.FC<EditarMovimientoModalProps> = ({
 
   if (!isOpen || !movimiento) return null
 
-  const esGanar = movimiento.tipo === 'GANAR'
+  const esGanar = tipo === 'GANAR'
 
   return (
     <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center p-0 sm:p-4 bg-slate-900/60 backdrop-blur-xs overflow-y-auto">
@@ -411,6 +580,66 @@ export const EditarMovimientoModal: React.FC<EditarMovimientoModalProps> = ({
 
         {/* Formulario */}
         <form onSubmit={handleSubmit} className="p-5 overflow-y-auto space-y-4 text-xs">
+          {/* Selector de Tipo de Movimiento (Edición Total) */}
+          <div className="bg-slate-50 p-3 rounded-2xl border border-slate-200/80 space-y-2">
+            <div className="flex items-center justify-between">
+              <label className="font-bold text-slate-700 uppercase tracking-wider flex items-center gap-1.5 text-[11px]">
+                <ArrowLeftRight className="w-3.5 h-3.5 text-indigo-600" />
+                Tipo de Movimiento:
+              </label>
+              {tipo !== movimiento.tipo && (
+                <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-indigo-100 text-indigo-700 border border-indigo-200">
+                  Cambiado de {movimiento.tipo} a {tipo}
+                </span>
+              )}
+            </div>
+            <div className="grid grid-cols-2 gap-2">
+              <button
+                type="button"
+                onClick={() => handleCambiarTipo('GANAR')}
+                className={`p-2.5 rounded-xl border text-left cursor-pointer transition-all flex items-center gap-2 ${
+                  esGanar
+                    ? 'bg-emerald-50 border-emerald-500 ring-2 ring-emerald-500/20 text-emerald-950 shadow-2xs'
+                    : 'bg-white border-slate-200 text-slate-600 hover:bg-slate-100'
+                }`}
+              >
+                <div
+                  className={`w-7 h-7 rounded-lg flex items-center justify-center shrink-0 ${
+                    esGanar ? 'bg-emerald-600 text-white' : 'bg-slate-100 text-slate-500'
+                  }`}
+                >
+                  <TrendingUp className="w-4 h-4" />
+                </div>
+                <div>
+                  <p className="font-extrabold text-xs leading-tight">Ganancia / Reparto</p>
+                  <p className="text-[10px] text-slate-500 leading-tight">Recaudación o distribución</p>
+                </div>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => handleCambiarTipo('COMPRAR')}
+                className={`p-2.5 rounded-xl border text-left cursor-pointer transition-all flex items-center gap-2 ${
+                  !esGanar
+                    ? 'bg-amber-50 border-amber-500 ring-2 ring-amber-500/20 text-amber-950 shadow-2xs'
+                    : 'bg-white border-slate-200 text-slate-600 hover:bg-slate-100'
+                }`}
+              >
+                <div
+                  className={`w-7 h-7 rounded-lg flex items-center justify-center shrink-0 ${
+                    !esGanar ? 'bg-amber-500 text-white' : 'bg-slate-100 text-slate-500'
+                  }`}
+                >
+                  <ShoppingBag className="w-4 h-4" />
+                </div>
+                <div>
+                  <p className="font-extrabold text-xs leading-tight">Compra / Abastecimiento</p>
+                  <p className="text-[10px] text-slate-500 leading-tight">Gasto de mercadería</p>
+                </div>
+              </button>
+            </div>
+          </div>
+
           {/* Fecha y Registrado Por */}
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 bg-slate-50 p-3 rounded-2xl border border-slate-200/70">
             <div>
@@ -450,9 +679,48 @@ export const EditarMovimientoModal: React.FC<EditarMovimientoModalProps> = ({
           {/* ======================================================== */}
           {esGanar && (
             <div className="space-y-3 bg-emerald-50/50 p-4 rounded-2xl border border-emerald-200">
+              {/* Origen / Modalidad de Ganancia */}
+              <div>
+                <label className="block font-bold text-emerald-950 uppercase tracking-wider mb-1.5 text-[11px]">
+                  Modalidad / Origen:
+                </label>
+                <div className="grid grid-cols-2 gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setOrigenGanancia('RECAUDACION')}
+                    className={`p-2 rounded-xl border text-left cursor-pointer transition-all ${
+                      origenGanancia === 'RECAUDACION'
+                        ? 'bg-white border-emerald-500 ring-2 ring-emerald-500/20 font-bold text-emerald-950 shadow-2xs'
+                        : 'bg-white/60 border-emerald-200/80 text-slate-600'
+                    }`}
+                  >
+                    <p className="font-bold text-[11px]">💰 Recaudación (Ganancia)</p>
+                    <p className="text-[10px] text-slate-500 leading-tight">
+                      Ingresa a caja y reparte según regla de ganancias
+                    </p>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setOrigenGanancia('SOBRANTE_COMPRA')}
+                    className={`p-2 rounded-xl border text-left cursor-pointer transition-all ${
+                      origenGanancia === 'SOBRANTE_COMPRA'
+                        ? 'bg-white border-emerald-500 ring-2 ring-emerald-500/20 font-bold text-emerald-950 shadow-2xs'
+                        : 'bg-white/60 border-emerald-200/80 text-slate-600'
+                    }`}
+                  >
+                    <p className="font-bold text-[11px]">🤝 Distribución Directa</p>
+                    <p className="text-[10px] text-slate-500 leading-tight">
+                      Reparto de sobrante según regla de sobrantes
+                    </p>
+                  </button>
+                </div>
+              </div>
+
               <div>
                 <label className="block font-bold text-emerald-950 uppercase tracking-wider mb-1 text-[11px]">
-                  Monto Recaudado (S/):
+                  {origenGanancia === 'SOBRANTE_COMPRA'
+                    ? 'Monto a Distribuir (S/):'
+                    : 'Monto Recaudado (S/):'}
                 </label>
                 <div className="relative">
                   <span className="absolute left-3.5 top-1/2 -translate-y-1/2 text-emerald-600 font-black text-lg">
@@ -497,6 +765,58 @@ export const EditarMovimientoModal: React.FC<EditarMovimientoModalProps> = ({
                     className="w-full px-2.5 py-1.5 bg-white border border-slate-200 rounded-xl text-xs"
                   />
                 </div>
+              </div>
+
+              {/* Previsualización en vivo del reparto recalculado */}
+              <div className="p-3 bg-white rounded-xl border border-emerald-200 space-y-2">
+                <div className="flex items-center justify-between gap-2 flex-wrap">
+                  <span className="text-[11px] font-bold text-emerald-900 flex items-center gap-1">
+                    <Users className="w-3.5 h-3.5 text-emerald-600" />
+                    Recálculo automático de distribución:
+                  </span>
+                  {tieneSnapshotOriginal && configVigenteGanar && (
+                    <button
+                      type="button"
+                      onClick={() => setUsarPorcentajesVigentes((prev) => !prev)}
+                      className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg text-[10px] font-bold bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-200 cursor-pointer"
+                    >
+                      <RefreshCw className="w-3 h-3" />
+                      {usarPorcentajesVigentes
+                        ? 'Usar porcentajes originales'
+                        : 'Aplicar porcentajes vigentes'}
+                    </button>
+                  )}
+                </div>
+
+                {repartoRecalculado.length > 0 ? (
+                  <div className="space-y-1.5">
+                    {repartoRecalculado.map((rep) => {
+                      const part = participantes.find((p) => p.id === rep.participante_id)
+                      return (
+                        <div
+                          key={rep.participante_id}
+                          className="flex items-center justify-between text-xs py-1 px-2.5 rounded-lg bg-emerald-50/60 border border-emerald-100"
+                        >
+                          <div className="flex items-center gap-2">
+                            <span className="font-bold text-slate-800">
+                              {part?.nombre || rep.participante_id}
+                            </span>
+                            <span className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-emerald-100 text-emerald-800">
+                              {rep.porcentaje_aplicado}%
+                            </span>
+                          </div>
+                          <span className="font-black text-emerald-700">
+                            {formatearMoneda(rep.monto)}
+                          </span>
+                        </div>
+                      )
+                    })}
+                  </div>
+                ) : (
+                  <p className="text-[11px] text-slate-400 italic">
+                    Ingresa un monto mayor a 0 para calcular la distribución entre participantes.
+                  </p>
+                )}
               </div>
             </div>
           )}
@@ -1022,8 +1342,8 @@ export const EditarMovimientoModal: React.FC<EditarMovimientoModalProps> = ({
                 </div>
               </div>
 
-              {/* Proveedores y Fotos */}
-              <div className="bg-white p-4 rounded-2xl border border-slate-200 space-y-4">
+              {/* Proveedores */}
+              <div className="bg-white p-4 rounded-2xl border border-slate-200">
                 <div>
                   <label className="block font-bold text-slate-700 uppercase tracking-wider mb-1 text-[11px] flex items-center gap-1.5">
                     <Store className="w-3.5 h-3.5 text-slate-500" />
@@ -1042,71 +1362,71 @@ export const EditarMovimientoModal: React.FC<EditarMovimientoModalProps> = ({
                     </p>
                   )}
                 </div>
-
-                {/* Comprobantes / Fotos adjuntas */}
-                <div>
-                  <label className="block font-bold text-slate-700 uppercase text-[11px] mb-1.5 flex items-center gap-1.5">
-                    <FileText className="w-3.5 h-3.5 text-slate-500" />
-                    Comprobantes / Fotos ({comprobantes.length}):
-                  </label>
-
-                  <input
-                    type="file"
-                    ref={cameraInputRef}
-                    accept="image/*"
-                    capture="environment"
-                    onChange={handleProcesarFoto}
-                    className="hidden"
-                  />
-                  <input
-                    type="file"
-                    ref={galleryInputRef}
-                    accept="image/*"
-                    onChange={handleProcesarFoto}
-                    className="hidden"
-                  />
-
-                  <div className="flex gap-2 mb-2">
-                    <button
-                      type="button"
-                      onClick={() => cameraInputRef.current?.click()}
-                      className="px-3 py-1.5 bg-amber-600 hover:bg-amber-700 text-white rounded-lg font-bold text-xs flex items-center gap-1 cursor-pointer"
-                    >
-                      <Camera className="w-3.5 h-3.5" />
-                      Cámara
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => galleryInputRef.current?.click()}
-                      className="px-3 py-1.5 bg-slate-200 hover:bg-slate-300 text-slate-700 rounded-lg font-bold text-xs flex items-center gap-1 cursor-pointer"
-                    >
-                      <Upload className="w-3.5 h-3.5" />
-                      Galería
-                    </button>
-                    {cargandoFoto && <span className="text-slate-400 self-center">Cargando...</span>}
-                  </div>
-
-                  {comprobantes.length > 0 && (
-                    <div className="flex flex-wrap gap-2">
-                      {comprobantes.map((foto, idx) => (
-                        <div key={idx} className="relative w-16 h-16 rounded-xl overflow-hidden border border-slate-200 shadow-2xs">
-                          <img src={foto} alt={`Foto ${idx}`} className="w-full h-full object-cover" />
-                          <button
-                            type="button"
-                            onClick={() => handleEliminarFoto(idx)}
-                            className="absolute top-0.5 right-0.5 p-0.5 bg-rose-600 text-white rounded-full hover:bg-rose-700 cursor-pointer"
-                            title="Eliminar foto"
-                          >
-                            <X className="w-3 h-3" />
-                          </button>
-                        </div>
-                      ))}
-                    </div>
-                  )}
-                </div>
               </div>
             </div>
           )}
+
+          {/* Comprobantes / Fotos adjuntas (Compartido para GANAR y COMPRAR) */}
+          <div className="bg-white p-4 rounded-2xl border border-slate-200">
+            <label className="block font-bold text-slate-700 uppercase text-[11px] mb-1.5 flex items-center gap-1.5">
+              <FileText className="w-3.5 h-3.5 text-slate-500" />
+              Comprobantes / Fotos ({comprobantes.length}):
+            </label>
+
+            <input
+              type="file"
+              ref={cameraInputRef}
+              accept="image/*"
+              capture="environment"
+              onChange={handleProcesarFoto}
+              className="hidden"
+            />
+            <input
+              type="file"
+              ref={galleryInputRef}
+              accept="image/*"
+              onChange={handleProcesarFoto}
+              className="hidden"
+            />
+
+            <div className="flex gap-2 mb-2">
+              <button
+                type="button"
+                onClick={() => cameraInputRef.current?.click()}
+                className="px-3 py-1.5 bg-amber-600 hover:bg-amber-700 text-white rounded-lg font-bold text-xs flex items-center gap-1 cursor-pointer"
+              >
+                <Camera className="w-3.5 h-3.5" />
+                Cámara
+              </button>
+              <button
+                type="button"
+                onClick={() => galleryInputRef.current?.click()}
+                className="px-3 py-1.5 bg-slate-200 hover:bg-slate-300 text-slate-700 rounded-lg font-bold text-xs flex items-center gap-1 cursor-pointer"
+              >
+                <Upload className="w-3.5 h-3.5" />
+                Galería
+              </button>
+              {cargandoFoto && <span className="text-slate-400 self-center">Cargando...</span>}
+            </div>
+
+            {comprobantes.length > 0 && (
+              <div className="flex flex-wrap gap-2">
+                {comprobantes.map((foto, idx) => (
+                  <div key={idx} className="relative w-16 h-16 rounded-xl overflow-hidden border border-slate-200 shadow-2xs">
+                    <img src={foto} alt={`Foto ${idx}`} className="w-full h-full object-cover" />
+                    <button
+                      type="button"
+                      onClick={() => handleEliminarFoto(idx)}
+                      className="absolute top-0.5 right-0.5 p-0.5 bg-rose-600 text-white rounded-full hover:bg-rose-700 cursor-pointer"
+                      title="Eliminar foto"
+                    >
+                      <X className="w-3 h-3" />
+                    </button>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
 
           {/* Descripción / Glosa */}
           <div>

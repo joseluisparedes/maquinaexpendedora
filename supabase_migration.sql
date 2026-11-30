@@ -161,3 +161,23 @@ ALTER TABLE public.vending_fotos_maquina ENABLE ROW LEVEL SECURITY;
 DROP POLICY IF EXISTS "Permitir todo a vending_fotos_maquina" ON public.vending_fotos_maquina;
 CREATE POLICY "Permitir todo a vending_fotos_maquina" ON public.vending_fotos_maquina FOR ALL USING (true) WITH CHECK (true);
 
+-- 10. Ciclos de Flujo de Caja (Evaluación de Inversión y Retorno definida por socios)
+CREATE TABLE IF NOT EXISTS public.vending_ciclos_flujo (
+  id TEXT PRIMARY KEY,
+  nombre TEXT NOT NULL,
+  descripcion TEXT,
+  estado TEXT NOT NULL DEFAULT 'ACTIVO' CHECK (estado IN ('ACTIVO', 'CERRADO')),
+  movimiento_inicio_id TEXT NOT NULL,
+  fecha_inicio DATE NOT NULL,
+  movimiento_fin_id TEXT,
+  fecha_fin DATE,
+  creado_por TEXT REFERENCES public.vending_participantes(id) ON DELETE SET NULL,
+  cerrado_por TEXT REFERENCES public.vending_participantes(id) ON DELETE SET NULL,
+  creado_el TIMESTAMPTZ DEFAULT now(),
+  actualizado_el TIMESTAMPTZ DEFAULT now()
+);
+
+ALTER TABLE public.vending_ciclos_flujo ENABLE ROW LEVEL SECURITY;
+DROP POLICY IF EXISTS "Permitir todo a vending_ciclos_flujo" ON public.vending_ciclos_flujo;
+CREATE POLICY "Permitir todo a vending_ciclos_flujo" ON public.vending_ciclos_flujo FOR ALL USING (true) WITH CHECK (true);
+

@@ -1,4 +1,10 @@
-import type { Movimiento, PorcentajeDetalle, RepartoItem } from '../types'
+import type {
+  CicloFlujoCaja,
+  Movimiento,
+  Participante,
+  PorcentajeDetalle,
+  RepartoItem,
+} from '../types'
 
 /**
  * Calcula el reparto de un monto según los porcentajes configurados.
@@ -131,4 +137,198 @@ export function formatearMoneda(monto: number): string {
   })
     .format(monto)
     .replace('PEN', 'S/')
+}
+
+export interface FlujoCicloResultado {
+  movimientosIncluidos: Movimiento[]
+  totalInvertido: number
+  totalRecaudado: number
+  flujoNeto: number
+  porcentajeRecuperacion: number
+  recuperado: boolean
+  faltanteRecuperar: number
+  gananciaNetaRecuperada: number
+  aportesPendientes: number
+  cantidadCompras: number
+  cantidadGanancias: number
+}
+
+/**
+ * Ordena movimientos activos cronológicamente (fecha, creado_el, id) y devuelve
+ * los que pertenecen a un CicloFlujoCaja (soporta ciclos traslapados, pasados y en curso).
+ */
+export function obtenerMovimientosDeCicloFlujo(
+  ciclo: CicloFlujoCaja,
+  movimientos: Movimiento[]
+): Movimiento[] {
+  const ordenados = movimientos
+    .filter((m) => m.estado === 'REGISTRADO')
+    .sort((a, b) => {
+      const cmpFecha = a.fecha.localeCompare(b.fecha)
+      if (cmpFecha !== 0) return cmpFecha
+      const cmpCreado = (a.creado_el || '').localeCompare(b.creado_el || '')
+      if (cmpCreado !== 0) return cmpCreado
+      return a.id.localeCompare(b.id)
+    })
+
+  if (ordenados.length === 0) return []
+
+  const startIdx = ordenados.findIndex((m) => m.id === ciclo.movimiento_inicio_id)
+  const endIdx = ciclo.movimiento_fin_id
+    ? ordenados.findIndex((m) => m.id === ciclo.movimiento_fin_id)
+    : -1
+
+  // Caso ideal: el movimiento inicial existe en los movimientos activos
+  if (startIdx >= 0) {
+    if (ciclo.estado === 'CERRADO' && endIdx >= 0) {
+      const desde = Math.min(startIdx, endIdx)
+      const hasta = Math.max(startIdx, endIdx)
+      return ordenados.slice(desde, hasta + 1)
+    }
+
+    if (ciclo.estado === 'CERRADO' && ciclo.fecha_fin) {
+      return ordenados.slice(startIdx).filter((m) => m.fecha <= ciclo.fecha_fin!)
+    }
+
+    // ACTIVO ("Hasta hoy"): todos los movimientos desde el movimiento inicial en adelante
+    return ordenados.slice(startIdx)
+  }
+
+  // Fallback si el movimiento inicial fue anulado posteriormente: usar rango de fechas
+  return ordenados.filter((m) => {
+    if (m.fecha < ciclo.fecha_inicio) return false
+    if (ciclo.estado === 'CERRADO' && ciclo.fecha_fin && m.fecha > ciclo.fecha_fin) {
+      return false
+    }
+    return true
+  })
+}
+
+/**
+ * Calcula las métricas de flujo de caja (inversión vs recuperación) de un CicloFlujoCaja.
+ */
+export function calcularFlujoCiclo(
+  ciclo: CicloFlujoCaja,
+  movimientos: Movimiento[]
+): FlujoCicloResultado {
+  const incluidos = obtenerMovimientosDeCicloFlujo(ciclo, movimientos)
+  const balance = calcularBalance(incluidos)
+
+  const totalInvertido = balance.totalGastado
+  const totalRecaudado = balance.totalGanado
+  const flujoNeto = Number((totalRecaudado - totalInvertido).toFixed(2))
+  const porcentajeRecuperacion =
+    totalInvertido > 0
+      ? Number(((totalRecaudado / totalInvertido) * 100).toFixed(1))
+      : totalRecaudado > 0
+      ? 100
+      : 0
+
+  return {
+    movimientosIncluidos: incluidos,
+    totalInvertido,
+    totalRecaudado,
+    flujoNeto,
+    porcentajeRecuperacion,
+    recuperado: totalInvertido > 0 ? totalRecaudado >= totalInvertido : totalRecaudado > 0,
+    faltanteRecuperar: Number(Math.max(0, totalInvertido - totalRecaudado).toFixed(2)),
+    gananciaNetaRecuperada: Number(Math.max(0, totalRecaudado - totalInvertido).toFixed(2)),
+    aportesPendientes: balance.totalAportesPendientes,
+    cantidadCompras: incluidos.filter((m) => m.tipo === 'COMPRAR').length,
+    cantidadGanancias: incluidos.filter((m) => m.tipo === 'GANAR').length,
+  }
+}
+
+export interface DetalleSocioCiclo {
+  participante_id: string
+  nombre: string
+  rol: string
+  es_socio: boolean
+  porcentaje_ganancia: number
+  recaudado_asignado: number
+  utilidad_neta_ciclo: number
+  aporte_extra: number
+  aporte_pendiente: number
+  aporte_devuelto: number
+}
+
+/**
+ * Calcula el detalle financiero por cada participante/socio dentro de un CicloFlujoCaja:
+ * - Reparto acumulado de las recaudaciones (GANAR) del ciclo
+ * - Utilidad neta proporcional sobre el Flujo Neto del ciclo (cuando flujoNeto > 0)
+ * - Aportes adicionales puestos de bolsillo en compras (COMPRAR) del ciclo (devueltos vs pendientes)
+ */
+export function calcularDetalleSociosCiclo(
+  flujo: FlujoCicloResultado,
+  participantes: Participante[],
+  porcentajesVigentes: PorcentajeDetalle[]
+): DetalleSocioCiclo[] {
+  const repartoNeto =
+    flujo.flujoNeto > 0 && porcentajesVigentes.length > 0
+      ? calcularReparto(flujo.flujoNeto, porcentajesVigentes)
+      : []
+
+  const recaudadoMap = new Map<string, number>()
+  const aporteMap = new Map<string, number>()
+  const pendienteMap = new Map<string, number>()
+  const devueltoMap = new Map<string, number>()
+
+  for (const mov of flujo.movimientosIncluidos) {
+    if (mov.tipo === 'GANAR' && mov.reparto) {
+      for (const rep of mov.reparto) {
+        recaudadoMap.set(
+          rep.participante_id,
+          Number(((recaudadoMap.get(rep.participante_id) || 0) + rep.monto).toFixed(2))
+        )
+      }
+    } else if (mov.tipo === 'COMPRAR') {
+      if (mov.aportes_adicionales && mov.aportes_adicionales.length > 0) {
+        for (const ap of mov.aportes_adicionales) {
+          aporteMap.set(
+            ap.participante_id,
+            Number(((aporteMap.get(ap.participante_id) || 0) + ap.monto).toFixed(2))
+          )
+          if (ap.estado === 'DEVUELTO') {
+            devueltoMap.set(
+              ap.participante_id,
+              Number(((devueltoMap.get(ap.participante_id) || 0) + ap.monto).toFixed(2))
+            )
+          } else {
+            pendienteMap.set(
+              ap.participante_id,
+              Number(((pendienteMap.get(ap.participante_id) || 0) + ap.monto).toFixed(2))
+            )
+          }
+        }
+      } else if ((mov.monto_adicional || 0) > 0 && mov.quien_aporto_adicional) {
+        const pid = mov.quien_aporto_adicional
+        const mExtra = mov.monto_adicional || 0
+        aporteMap.set(pid, Number(((aporteMap.get(pid) || 0) + mExtra).toFixed(2)))
+        if (mov.aporte_devuelto) {
+          devueltoMap.set(pid, Number(((devueltoMap.get(pid) || 0) + mExtra).toFixed(2)))
+        } else {
+          pendienteMap.set(pid, Number(((pendienteMap.get(pid) || 0) + mExtra).toFixed(2)))
+        }
+      }
+    }
+  }
+
+  return participantes
+    .filter((p) => p.activo || (recaudadoMap.get(p.id) || 0) > 0 || (aporteMap.get(p.id) || 0) > 0)
+    .map((p) => {
+      const pct = porcentajesVigentes.find((d) => d.participante_id === p.id)?.porcentaje || 0
+      const netoItem = repartoNeto.find((r) => r.participante_id === p.id)
+      return {
+        participante_id: p.id,
+        nombre: p.nombre,
+        rol: p.rol,
+        es_socio: p.es_socio,
+        porcentaje_ganancia: pct,
+        recaudado_asignado: recaudadoMap.get(p.id) || 0,
+        utilidad_neta_ciclo: netoItem ? netoItem.monto : 0,
+        aporte_extra: aporteMap.get(p.id) || 0,
+        aporte_pendiente: pendienteMap.get(p.id) || 0,
+        aporte_devuelto: devueltoMap.get(p.id) || 0,
+      }
+    })
 }

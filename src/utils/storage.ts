@@ -1,4 +1,5 @@
 import type {
+  CicloFlujoCaja,
   CicloMaquina,
   ConfigReparto,
   FotoMaquina,
@@ -19,6 +20,7 @@ const STORAGE_KEYS = {
   SESION_USUARIO: 'vending_finanzas_sesion_v1',
   FOTOS_MAQUINA: 'vending_finanzas_fotos_maquina_v1',
   CICLOS: 'vending_finanzas_ciclos_v1',
+  CICLOS_FLUJO: 'vending_finanzas_ciclos_flujo_v1',
 }
 
 export const PROVEEDORES_DEFAULT = ['Makro', 'Vega', 'Metro', 'Mass', 'Mayorista']
@@ -457,6 +459,25 @@ export const StorageService = {
   getCicloActivo(): CicloMaquina | null {
     const ciclos = this.getCiclos()
     return ciclos.find((c) => c.estado !== 'CERRADO') || null
+  },
+
+  // Gestión de Ciclos de Flujo de Caja (Caché local)
+  getCiclosFlujo(): CicloFlujoCaja[] {
+    const raw = localStorage.getItem(STORAGE_KEYS.CICLOS_FLUJO)
+    if (!raw) return []
+    try {
+      return JSON.parse(raw) as CicloFlujoCaja[]
+    } catch {
+      return []
+    }
+  },
+
+  saveCiclosFlujo(ciclos: CicloFlujoCaja[]): void {
+    try {
+      localStorage.setItem(STORAGE_KEYS.CICLOS_FLUJO, JSON.stringify(ciclos))
+    } catch (e) {
+      console.warn('No se pudieron guardar los ciclos de flujo en localStorage:', e)
+    }
   },
 
   getConfigRepartos(): ConfigReparto[] {

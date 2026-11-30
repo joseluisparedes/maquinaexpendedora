@@ -31,11 +31,12 @@ import type {
   RolDefinicion,
   DeudaSocioCompra,
   CicloMaquina,
+  CicloFlujoCaja,
   TipoCiclo,
 } from './types'
 import { StorageService } from './utils/storage'
 import { DataService } from './utils/dataService'
-import { calcularBalance } from './utils/calculations'
+import { calcularBalance, calcularReparto } from './utils/calculations'
 import { actualizarDeudaEnMovimiento, obtenerMetricasDeudasUsuario } from './utils/deudasHelper'
 
 export function App() {
@@ -70,6 +71,10 @@ export function App() {
   const [ciclos, setCiclos] = useState<CicloMaquina[]>(() =>
     StorageService.getCiclos()
   )
+  const [ciclosFlujo, setCiclosFlujo] = useState<CicloFlujoCaja[]>(() =>
+    StorageService.getCiclosFlujo()
+  )
+  const [tableFlujoMissing, setTableFlujoMissing] = useState(false)
 
   // Estado conexión Supabase
   const [conectadoSupabase, setConectadoSupabase] = useState(false)
@@ -124,13 +129,14 @@ export function App() {
     setConectadoSupabase(estado.conectado)
     setMensajeSupabase(estado.mensaje)
 
-    const [parts, cfgs, movs, rls, fts, cls] = await Promise.all([
+    const [parts, cfgs, movs, rls, fts, cls, clsFlujo] = await Promise.all([
       DataService.getParticipantes(),
       DataService.getConfigRepartos(),
       DataService.getMovimientos(),
       DataService.getRoles(),
       DataService.getFotosMaquina(),
       DataService.getCiclos(),
+      DataService.getCiclosFlujo(),
     ])
 
     setParticipantes(parts)
@@ -139,6 +145,8 @@ export function App() {
     setRoles(rls)
     setFotosMaquina(fts)
     setCiclos(cls)
+    setCiclosFlujo(clsFlujo.data)
+    setTableFlujoMissing(Boolean(clsFlujo.tableMissing))
 
     // Sincronizar sesión activa si el rol o PIN fue actualizado en la nube
     setUsuarioActual((prev) => {
@@ -535,12 +543,81 @@ export function App() {
     }
   }
 
-  // Actualizar movimiento editado
+  // Actualizar movimiento editado (recalculando movimientos vinculados y ciclo si aplica)
   const handleMovimientoActualizado = async (actualizado: Movimiento) => {
     await DataService.updateMovimiento(actualizado)
+
+    let movSobranteActualizado: Movimiento | null = null
+    if (actualizado.movimiento_sobrante_repartido_id) {
+      const movSob = movimientos.find(
+        (m) => m.id === actualizado.movimiento_sobrante_repartido_id
+      )
+      if (movSob) {
+        if (
+          actualizado.tipo === 'COMPRAR' &&
+          actualizado.destino_sobrante === 'REPARTO' &&
+          (actualizado.monto_sobrante || 0) > 0
+        ) {
+          const nuevoSobrante = actualizado.monto_sobrante || 0
+          const porcentajesSob =
+            movSob.snapshot_porcentajes && movSob.snapshot_porcentajes.length > 0
+              ? movSob.snapshot_porcentajes
+              : configs.find((c) => c.tipo === 'sobrante')?.detalles || []
+          movSobranteActualizado = {
+            ...movSob,
+            estado: 'REGISTRADO',
+            fecha: actualizado.fecha,
+            monto_ganado: nuevoSobrante,
+            snapshot_porcentajes: porcentajesSob,
+            reparto: calcularReparto(nuevoSobrante, porcentajesSob),
+          }
+        } else {
+          movSobranteActualizado = {
+            ...movSob,
+            estado: 'ANULADO',
+            motivo_anulacion: 'Sobrante modificado o devuelto a caja al editar la compra',
+          }
+        }
+        await DataService.updateMovimiento(movSobranteActualizado)
+      }
+    }
+
     setMovimientos((prev) =>
-      prev.map((m) => (m.id === actualizado.id ? actualizado : m))
+      prev.map((m) => {
+        if (m.id === actualizado.id) return actualizado
+        if (movSobranteActualizado && m.id === movSobranteActualizado.id) {
+          return movSobranteActualizado
+        }
+        return m
+      })
     )
+
+    if (detalleMov && detalleMov.id === actualizado.id) {
+      setDetalleMov(actualizado)
+    }
+
+    // Sincronizar ciclo vinculado si existe
+    if (actualizado.ciclo_id) {
+      const cicloVinculado = ciclos.find((c) => c.id === actualizado.ciclo_id)
+      if (cicloVinculado) {
+        const nuevoMontoCiclo =
+          actualizado.tipo === 'GANAR'
+            ? actualizado.monto_ganado || 0
+            : actualizado.total_gastado || 0
+        const nuevoTipoCiclo =
+          actualizado.tipo === 'GANAR' ? 'GANANCIA' : 'ABASTECIMIENTO'
+        const cicloActualizado: CicloMaquina = {
+          ...cicloVinculado,
+          tipo: nuevoTipoCiclo,
+          monto_involucrado: nuevoMontoCiclo,
+          actualizado_el: new Date().toISOString(),
+        }
+        await DataService.updateCiclo(cicloActualizado)
+        setCiclos((prev) =>
+          prev.map((c) => (c.id === cicloActualizado.id ? cicloActualizado : c))
+        )
+      }
+    }
   }
 
   // Cambiar estado de aporte adicional (DEVUELTO o PENDIENTE)
@@ -908,6 +985,24 @@ export function App() {
               <CierrePeriodoView
                 movimientos={movimientos}
                 participantes={participantes}
+                ciclosFlujo={ciclosFlujo}
+                usuarioActual={usuarioActual}
+                tableFlujoMissing={tableFlujoMissing}
+                onCrearCicloFlujo={async (ciclo) => {
+                  await DataService.addCicloFlujo(ciclo)
+                  setCiclosFlujo((prev) => [ciclo, ...prev])
+                  setTableFlujoMissing(false)
+                }}
+                onActualizarCicloFlujo={async (ciclo) => {
+                  await DataService.updateCicloFlujo(ciclo)
+                  setCiclosFlujo((prev) =>
+                    prev.map((c) => (c.id === ciclo.id ? ciclo : c))
+                  )
+                }}
+                onEliminarCicloFlujo={async (id) => {
+                  await DataService.deleteCicloFlujo(id)
+                  setCiclosFlujo((prev) => prev.filter((c) => c.id !== id))
+                }}
               />
             )}
 
@@ -985,6 +1080,7 @@ export function App() {
         movimiento={movAEditar}
         onClose={() => setMovAEditar(null)}
         participantes={participantes}
+        configs={configs}
         onGuardarEdicion={handleMovimientoActualizado}
       />
 

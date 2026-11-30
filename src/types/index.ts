@@ -75,6 +75,21 @@ export interface CicloMaquina {
   actualizado_el?: string
 }
 
+export interface CicloFlujoCaja {
+  id: string
+  nombre: string
+  descripcion?: string
+  estado: 'ACTIVO' | 'CERRADO'
+  movimiento_inicio_id: string
+  fecha_inicio: string // YYYY-MM-DD
+  movimiento_fin_id?: string
+  fecha_fin?: string // YYYY-MM-DD
+  creado_por: string // participante_id
+  cerrado_por?: string // participante_id
+  creado_el: string
+  actualizado_el?: string
+}
+
 
 export interface PorcentajeDetalle {
   participante_id: string

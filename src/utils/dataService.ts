@@ -1,7 +1,15 @@
 import { supabase, isSupabaseConfigured } from './supabaseClient'
 import { StorageService } from './storage'
 import { STORAGE_BUCKET, extraerStoragePath } from './imageHelper'
-import type { CicloMaquina, ConfigReparto, FotoMaquina, Movimiento, Participante, RolDefinicion } from '../types'
+import type {
+  CicloFlujoCaja,
+  CicloMaquina,
+  ConfigReparto,
+  FotoMaquina,
+  Movimiento,
+  Participante,
+  RolDefinicion,
+} from '../types'
 
 
 export const DataService = {
@@ -598,18 +606,23 @@ export const DataService = {
           .from('vending_movimientos')
           .update({
             fecha: actualizado.fecha,
+            tipo: actualizado.tipo,
             descripcion: actualizado.descripcion,
-            monto_ganado: actualizado.monto_ganado,
-            reparto: actualizado.reparto,
-            snapshot_porcentajes: actualizado.snapshot_porcentajes,
-            monto_asignado: actualizado.monto_asignado,
-            monto_adicional: actualizado.monto_adicional,
-            monto_sobrante: actualizado.monto_sobrante,
-            total_gastado: actualizado.total_gastado,
+            monto_ganado: actualizado.monto_ganado ?? null,
+            periodo_desde: actualizado.periodo_desde || null,
+            periodo_hasta: actualizado.periodo_hasta || null,
+            origen_ganancia: actualizado.origen_ganancia ?? null,
+            reparto: actualizado.reparto ?? null,
+            snapshot_porcentajes: actualizado.snapshot_porcentajes ?? null,
+            monto_asignado: actualizado.monto_asignado ?? null,
+            monto_adicional: actualizado.monto_adicional ?? null,
+            monto_sobrante: actualizado.monto_sobrante ?? null,
+            total_gastado: actualizado.total_gastado ?? null,
             proveedor: serializedProveedor,
-            destino_sobrante: actualizado.destino_sobrante,
-            quien_aporto_adicional: actualizado.quien_aporto_adicional,
-            aportes_adicionales: actualizado.aportes_adicionales,
+            destino_sobrante: actualizado.destino_sobrante ?? null,
+            quien_aporto_adicional: actualizado.quien_aporto_adicional || null,
+            aportes_adicionales: actualizado.aportes_adicionales ?? null,
+            movimiento_sobrante_repartido_id: actualizado.movimiento_sobrante_repartido_id || null,
             registrado_por: actualizado.registrado_por,
             comprobante_url: serializedComprobantes,
             ciclo_id: actualizado.ciclo_id || null,
@@ -698,6 +711,110 @@ export const DataService = {
     if (movimientosModificados && movimientosModificados.length > 0) {
       for (const mov of movimientosModificados) {
         await this.updateMovimiento(mov)
+      }
+    }
+  },
+
+  // ====================================================================
+  // CICLOS DE FLUJO DE CAJA (Supabase como fuente de la verdad)
+  // ====================================================================
+  async getCiclosFlujo(): Promise<{ data: CicloFlujoCaja[]; tableMissing?: boolean }> {
+    if (!supabase || !isSupabaseConfigured) {
+      return { data: StorageService.getCiclosFlujo() }
+    }
+
+    try {
+      const { data, error } = await supabase
+        .from('vending_ciclos_flujo')
+        .select('*')
+        .order('creado_el', { ascending: false })
+
+      if (error) {
+        console.warn('Error leyendo vending_ciclos_flujo desde Supabase:', error)
+        const msg = (error.message || '').toLowerCase()
+        const tableMissing =
+          error.code === '42P01' ||
+          error.code === 'PGRST205' ||
+          msg.includes('does not exist') ||
+          msg.includes('schema cache')
+        return { data: StorageService.getCiclosFlujo(), tableMissing }
+      }
+
+      const lista = (data || []) as CicloFlujoCaja[]
+      StorageService.saveCiclosFlujo(lista)
+      return { data: lista, tableMissing: false }
+    } catch (err) {
+      console.warn('No se pudo conectar a Supabase para vending_ciclos_flujo:', err)
+      return { data: StorageService.getCiclosFlujo() }
+    }
+  },
+
+  async addCicloFlujo(ciclo: CicloFlujoCaja): Promise<void> {
+    const locales = StorageService.getCiclosFlujo()
+    StorageService.saveCiclosFlujo([ciclo, ...locales])
+
+    if (supabase && isSupabaseConfigured) {
+      const { error } = await supabase.from('vending_ciclos_flujo').insert({
+        id: ciclo.id,
+        nombre: ciclo.nombre,
+        descripcion: ciclo.descripcion || null,
+        estado: ciclo.estado,
+        movimiento_inicio_id: ciclo.movimiento_inicio_id,
+        fecha_inicio: ciclo.fecha_inicio,
+        movimiento_fin_id: ciclo.movimiento_fin_id || null,
+        fecha_fin: ciclo.fecha_fin || null,
+        creado_por: ciclo.creado_por || null,
+        cerrado_por: ciclo.cerrado_por || null,
+        creado_el: ciclo.creado_el,
+        actualizado_el: ciclo.actualizado_el || ciclo.creado_el,
+      })
+      if (error) {
+        console.warn('Error insertando ciclo de flujo en Supabase:', error)
+        throw error
+      }
+    }
+  },
+
+  async updateCicloFlujo(ciclo: CicloFlujoCaja): Promise<void> {
+    const locales = StorageService.getCiclosFlujo().map((c) =>
+      c.id === ciclo.id ? ciclo : c
+    )
+    StorageService.saveCiclosFlujo(locales)
+
+    if (supabase && isSupabaseConfigured) {
+      const { error } = await supabase
+        .from('vending_ciclos_flujo')
+        .update({
+          nombre: ciclo.nombre,
+          descripcion: ciclo.descripcion || null,
+          estado: ciclo.estado,
+          movimiento_inicio_id: ciclo.movimiento_inicio_id,
+          fecha_inicio: ciclo.fecha_inicio,
+          movimiento_fin_id: ciclo.movimiento_fin_id || null,
+          fecha_fin: ciclo.fecha_fin || null,
+          cerrado_por: ciclo.cerrado_por || null,
+          actualizado_el: ciclo.actualizado_el || new Date().toISOString(),
+        })
+        .eq('id', ciclo.id)
+      if (error) {
+        console.warn('Error actualizando ciclo de flujo en Supabase:', error)
+        throw error
+      }
+    }
+  },
+
+  async deleteCicloFlujo(cicloId: string): Promise<void> {
+    const locales = StorageService.getCiclosFlujo().filter((c) => c.id !== cicloId)
+    StorageService.saveCiclosFlujo(locales)
+
+    if (supabase && isSupabaseConfigured) {
+      const { error } = await supabase
+        .from('vending_ciclos_flujo')
+        .delete()
+        .eq('id', cicloId)
+      if (error) {
+        console.warn('Error eliminando ciclo de flujo en Supabase:', error)
+        throw error
       }
     }
   },
