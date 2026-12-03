@@ -334,7 +334,10 @@ export const MovimientosView: React.FC<MovimientosViewProps> = ({
                         </div>
                         <div>
                           <div className="flex items-center gap-1.5 flex-wrap">
-                            <span className="font-mono text-xs font-black text-slate-900">{mov.codigo}</span>
+                            <span className="font-mono text-xs font-black text-slate-900">
+                              {mov.codigo}
+                              {sobranteVinculado ? ` + ${sobranteVinculado.codigo}` : ''}
+                            </span>
                             <span
                               className={`text-[9px] font-black uppercase px-1.5 py-0.2 rounded-full ${
                                 esAnulado
@@ -349,6 +352,11 @@ export const MovimientosView: React.FC<MovimientosViewProps> = ({
                             {mov.origen_ganancia === 'SOBRANTE_COMPRA' && (
                               <span className="text-[9px] bg-emerald-200 text-emerald-900 px-1 rounded font-bold">
                                 Sobrante
+                              </span>
+                            )}
+                            {!esGanar && !esAnulado && (sobranteVinculado || ((mov.monto_sobrante || 0) > 0 && mov.destino_sobrante === 'REPARTO')) && (
+                              <span className="text-[9px] bg-emerald-100 text-emerald-800 border border-emerald-200 px-1.5 py-0.2 rounded-full font-black uppercase">
+                                + Ganar Sobrante
                               </span>
                             )}
                           </div>
@@ -518,7 +526,14 @@ export const MovimientosView: React.FC<MovimientosViewProps> = ({
                         }`}
                       >
                         <td className="py-3.5 px-4">
-                          <div className="font-mono font-bold text-slate-900">{mov.codigo}</div>
+                          <div className="flex items-center gap-1.5 flex-wrap">
+                            <span className="font-mono font-bold text-slate-900">{mov.codigo}</span>
+                            {sobranteVinculado && (
+                              <span className="font-mono text-[10px] font-bold text-emerald-700 bg-emerald-50 border border-emerald-200 px-1.5 py-0.5 rounded">
+                                + {sobranteVinculado.codigo}
+                              </span>
+                            )}
+                          </div>
                           <div className="text-[11px] text-slate-500">{mov.fecha}</div>
                         </td>
 
@@ -534,10 +549,21 @@ export const MovimientosView: React.FC<MovimientosViewProps> = ({
                               )}
                             </span>
                           ) : (
-                            <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-bold bg-amber-50 text-amber-700 border border-amber-200">
-                              <ArrowDownRight className="w-3 h-3 text-amber-600" />
-                              Comprar
-                            </span>
+                            <div className="flex flex-wrap items-center gap-1">
+                              <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-bold bg-amber-50 text-amber-700 border border-amber-200">
+                                <ArrowDownRight className="w-3 h-3 text-amber-600" />
+                                Comprar
+                              </span>
+                              {(sobranteVinculado || ((mov.monto_sobrante || 0) > 0 && mov.destino_sobrante === 'REPARTO')) && (
+                                <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200">
+                                  <ArrowUpRight className="w-3 h-3 text-emerald-600" />
+                                  Ganar
+                                  <span className="text-[9px] bg-emerald-200 text-emerald-800 px-1 rounded">
+                                    Sobrante
+                                  </span>
+                                </span>
+                              )}
+                            </div>
                           )}
                         </td>
 
