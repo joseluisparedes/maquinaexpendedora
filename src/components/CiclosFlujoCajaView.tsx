@@ -703,9 +703,42 @@ export const CiclosFlujoCajaView: React.FC<CiclosFlujoCajaViewProps> = ({
                         </thead>
                         <tbody className="divide-y divide-slate-200/60">
                           {(() => {
+                            const idsIncluidos = new Set(flujo.movimientosIncluidos.map((x) => x.id))
+                            const sobrantePorCompra = new Map<string, Movimiento>()
+                            const idsSobrantesAgrupados = new Set<string>()
+
+                            for (const item of flujo.movimientosIncluidos) {
+                              if (item.tipo === 'COMPRAR' && item.movimiento_sobrante_repartido_id) {
+                                const sob = flujo.movimientosIncluidos.find(
+                                  (x) => x.id === item.movimiento_sobrante_repartido_id
+                                )
+                                if (sob) {
+                                  sobrantePorCompra.set(item.id, sob)
+                                  idsSobrantesAgrupados.add(sob.id)
+                                }
+                              }
+                            }
+                            for (const item of flujo.movimientosIncluidos) {
+                              if (
+                                item.tipo === 'GANAR' &&
+                                item.origen_ganancia === 'SOBRANTE_COMPRA' &&
+                                item.origen_movimiento_id &&
+                                idsIncluidos.has(item.origen_movimiento_id) &&
+                                !sobrantePorCompra.has(item.origen_movimiento_id)
+                              ) {
+                                sobrantePorCompra.set(item.origen_movimiento_id, item)
+                                idsSobrantesAgrupados.add(item.id)
+                              }
+                            }
+
+                            const filasAgrupadas = flujo.movimientosIncluidos.filter(
+                              (x) => !idsSobrantesAgrupados.has(x.id)
+                            )
+
                             let acumulado = 0
-                            return flujo.movimientosIncluidos.map((m) => {
+                            return filasAgrupadas.map((m) => {
                               const esGanar = m.tipo === 'GANAR'
+                              const sobVinculado = !esGanar ? sobrantePorCompra.get(m.id) : undefined
                               const monto = esGanar
                                 ? m.monto_ganado || 0
                                 : m.total_gastado ??
@@ -715,8 +748,9 @@ export const CiclosFlujoCajaView: React.FC<CiclosFlujoCajaViewProps> = ({
                                       (m.monto_adicional || 0) -
                                       (m.monto_sobrante || 0)
                                   )
+                              const montoSobrante = sobVinculado ? sobVinculado.monto_ganado || 0 : 0
                               acumulado = Number(
-                                (acumulado + (esGanar ? monto : -monto)).toFixed(2)
+                                (acumulado + (esGanar ? monto : -monto + montoSobrante)).toFixed(2)
                               )
 
                               return (
@@ -725,27 +759,55 @@ export const CiclosFlujoCajaView: React.FC<CiclosFlujoCajaViewProps> = ({
                                     {m.fecha}
                                   </td>
                                   <td className="py-2 pr-3 font-bold text-slate-800 whitespace-nowrap">
-                                    {m.codigo}
+                                    <div className="flex items-center gap-1.5 flex-wrap">
+                                      <span>{m.codigo}</span>
+                                      {sobVinculado && (
+                                        <span className="font-mono text-[10px] font-bold text-emerald-700 bg-emerald-50 border border-emerald-200 px-1.5 py-0.5 rounded">
+                                          + {sobVinculado.codigo}
+                                        </span>
+                                      )}
+                                    </div>
                                   </td>
                                   <td className="py-2 pr-3 whitespace-nowrap">
-                                    <span
-                                      className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${
-                                        esGanar
-                                          ? 'bg-emerald-100 text-emerald-700'
-                                          : 'bg-amber-100 text-amber-800'
-                                      }`}
-                                    >
-                                      {esGanar ? 'Ganar' : 'Comprar'}
-                                    </span>
+                                    <div className="flex items-center gap-1 flex-wrap">
+                                      <span
+                                        className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${
+                                          esGanar
+                                            ? 'bg-emerald-100 text-emerald-700'
+                                            : 'bg-amber-100 text-amber-800'
+                                        }`}
+                                      >
+                                        {esGanar ? 'Ganar' : 'Comprar'}
+                                      </span>
+                                      {sobVinculado && (
+                                        <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-100 text-emerald-700">
+                                          + Ganar Sobrante
+                                        </span>
+                                      )}
+                                    </div>
                                   </td>
-                                  <td className="py-2 pr-3 text-slate-700">{m.descripcion}</td>
+                                  <td className="py-2 pr-3 text-slate-700">
+                                    <div>{m.descripcion}</div>
+                                    {sobVinculado && (
+                                      <div className="text-[10px] text-emerald-700 font-medium">
+                                        ↳ {sobVinculado.descripcion}
+                                      </div>
+                                    )}
+                                  </td>
                                   <td
                                     className={`py-2 pr-3 text-right font-bold whitespace-nowrap ${
                                       esGanar ? 'text-emerald-700' : 'text-amber-800'
                                     }`}
                                   >
-                                    {esGanar ? '+' : '-'}
-                                    {formatearMoneda(monto)}
+                                    <div>
+                                      {esGanar ? '+' : '-'}
+                                      {formatearMoneda(monto)}
+                                    </div>
+                                    {sobVinculado && (
+                                      <div className="text-emerald-700">
+                                        +{formatearMoneda(montoSobrante)}
+                                      </div>
+                                    )}
                                   </td>
                                   <td
                                     className={`py-2 text-right font-black whitespace-nowrap ${
