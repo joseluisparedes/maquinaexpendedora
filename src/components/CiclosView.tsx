@@ -218,9 +218,27 @@ export const CiclosView: React.FC<CiclosViewProps> = ({
             const cerrado = c.estado === 'CERRADO'
             const cantFotosAntes = c.fotos_antes_urls?.length || (c.foto_antes_url ? 1 : 0)
             const cantFotosDespues = c.fotos_despues_urls?.length || (c.foto_despues_url ? 1 : 0)
-            const movVinculado = movimientos.find(
-              (m) => c.movimiento_ids?.includes(m.id) || m.ciclo_id === c.id
+            const movsCiclo = movimientos.filter(
+              (m) =>
+                m.estado !== 'ANULADO' &&
+                (c.movimiento_ids?.includes(m.id) || m.ciclo_id === c.id)
             )
+            const movsCompra = movsCiclo.filter((m) => m.tipo === 'COMPRAR')
+            const movsGanar = movsCiclo.filter((m) => m.tipo === 'GANAR')
+            const movsSobrante = movsGanar.filter((m) => m.origen_ganancia === 'SOBRANTE_COMPRA')
+            const totalComprado = movsCompra.reduce((sum, m) => sum + (m.total_gastado || 0), 0)
+            const totalSobrante = movsSobrante.reduce((sum, m) => sum + (m.monto_ganado || 0), 0)
+            const totalGanado = movsGanar.reduce((sum, m) => sum + (m.monto_ganado || 0), 0)
+            const tieneMontosCiclo = esAbast
+              ? movsCompra.length > 0 || (c.monto_involucrado || 0) > 0
+              : movsGanar.length > 0 || (c.monto_involucrado || 0) > 0
+            const montoPrincipalCiclo = esAbast
+              ? movsCompra.length > 0
+                ? totalComprado
+                : c.monto_involucrado || 0
+              : movsGanar.length > 0
+              ? totalGanado
+              : c.monto_involucrado || 0
 
             return (
               <div
@@ -261,7 +279,7 @@ export const CiclosView: React.FC<CiclosViewProps> = ({
                           {c.estado}
                         </span>
 
-                        {movVinculado && (
+                        {tieneMontosCiclo && (
                           <span
                             className={`text-[10px] font-mono font-bold px-2 py-0.5 rounded-md ${
                               esAbast
@@ -270,8 +288,14 @@ export const CiclosView: React.FC<CiclosViewProps> = ({
                             }`}
                           >
                             {esAbast
-                              ? `-${formatearMoneda(movVinculado.total_gastado || 0)}`
-                              : `+${formatearMoneda(movVinculado.monto_ganado || 0)}`}
+                              ? `-${formatearMoneda(montoPrincipalCiclo)}`
+                              : `+${formatearMoneda(montoPrincipalCiclo)}`}
+                          </span>
+                        )}
+
+                        {esAbast && totalSobrante > 0 && (
+                          <span className="text-[10px] font-mono font-bold px-2 py-0.5 rounded-md bg-emerald-50 text-emerald-800 border border-emerald-200">
+                            +{formatearMoneda(totalSobrante)} vuelto
                           </span>
                         )}
                       </div>

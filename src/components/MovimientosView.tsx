@@ -78,6 +78,42 @@ export const MovimientosView: React.FC<MovimientosViewProps> = ({
     })
   }, [movimientos, busqueda, filtroTipo, filtroEstado, filtroParticipante, ordenFecha])
 
+  // Agrupar movimientos de sobrante (SOB-...) dentro de su compra padre (MOV-...) cuando ambos están visibles
+  const { movimientosAgrupados, sobrantePorCompraId } = useMemo(() => {
+    const idsVisibles = new Set(movimientosFiltrados.map((m) => m.id))
+    const mapaSobrantes = new Map<string, Movimiento>()
+    const idsSobrantesAgrupados = new Set<string>()
+
+    for (const m of movimientosFiltrados) {
+      if (m.tipo === 'COMPRAR' && m.movimiento_sobrante_repartido_id) {
+        const sob = movimientosFiltrados.find((x) => x.id === m.movimiento_sobrante_repartido_id)
+        if (sob) {
+          mapaSobrantes.set(m.id, sob)
+          idsSobrantesAgrupados.add(sob.id)
+        }
+      }
+    }
+
+    // Fallback por origen_movimiento_id si el padre no tenía movimiento_sobrante_repartido_id
+    for (const m of movimientosFiltrados) {
+      if (
+        m.tipo === 'GANAR' &&
+        m.origen_ganancia === 'SOBRANTE_COMPRA' &&
+        m.origen_movimiento_id &&
+        idsVisibles.has(m.origen_movimiento_id) &&
+        !mapaSobrantes.has(m.origen_movimiento_id)
+      ) {
+        mapaSobrantes.set(m.origen_movimiento_id, m)
+        idsSobrantesAgrupados.add(m.id)
+      }
+    }
+
+    return {
+      movimientosAgrupados: movimientosFiltrados.filter((m) => !idsSobrantesAgrupados.has(m.id)),
+      sobrantePorCompraId: mapaSobrantes,
+    }
+  }, [movimientosFiltrados])
+
   // Exportar a CSV (Excel compatible)
   const exportarCSV = () => {
     const headers = [
@@ -262,7 +298,8 @@ export const MovimientosView: React.FC<MovimientosViewProps> = ({
           <>
             {/* VISTA MÓVIL: Tarjetas Nativas para Celular */}
             <div className="md:hidden divide-y divide-slate-100">
-              {movimientosFiltrados.map((mov) => {
+              {movimientosAgrupados.map((mov) => {
+                const sobranteVinculado = sobrantePorCompraId.get(mov.id)
                 const regPor = participantesMap.get(mov.registrado_por)?.nombre || mov.registrado_por
                 const esAnulado = mov.estado === 'ANULADO'
                 const esGanar = mov.tipo === 'GANAR'
@@ -376,6 +413,39 @@ export const MovimientosView: React.FC<MovimientosViewProps> = ({
                       </div>
                     )}
 
+                    {(mov.monto_sobrante || 0) > 0 && (
+                      <div
+                        onClick={(e) => {
+                          if (sobranteVinculado) {
+                            e.stopPropagation()
+                            onVerDetalle(sobranteVinculado)
+                          }
+                        }}
+                        className={`flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-xl text-[11px] border ${
+                          sobranteVinculado
+                            ? 'bg-emerald-50/90 border-emerald-200 text-emerald-900 cursor-pointer hover:bg-emerald-100/80'
+                            : 'bg-slate-50 border-slate-200 text-slate-600'
+                        }`}
+                      >
+                        <div className="flex items-center gap-1.5 min-w-0">
+                          <span className="font-bold text-emerald-700">↳ Vuelto repartido:</span>
+                          <span className="font-mono font-black text-emerald-800">
+                            +{formatearMoneda(sobranteVinculado?.monto_ganado ?? mov.monto_sobrante ?? 0)}
+                          </span>
+                          {sobranteVinculado?.reparto && (
+                            <span className="text-[10px] text-emerald-700/80 truncate">
+                              ({sobranteVinculado.reparto.length} part.)
+                            </span>
+                          )}
+                        </div>
+                        {sobranteVinculado && (
+                          <span className="font-mono text-[10px] font-bold bg-white/80 px-1.5 py-0.5 rounded border border-emerald-200 shrink-0">
+                            {sobranteVinculado.codigo}
+                          </span>
+                        )}
+                      </div>
+                    )}
+
                     <div className="flex items-center justify-between pt-2 border-t border-slate-100 text-xs">
                       <span className="text-[10px] text-slate-400 truncate max-w-[150px]">
                         Por: <strong className="text-slate-600">{regPor}</strong>
@@ -434,7 +504,8 @@ export const MovimientosView: React.FC<MovimientosViewProps> = ({
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100">
-                  {movimientosFiltrados.map((mov) => {
+                  {movimientosAgrupados.map((mov) => {
+                    const sobranteVinculado = sobrantePorCompraId.get(mov.id)
                     const regPor = participantesMap.get(mov.registrado_por)?.nombre || mov.registrado_por
                     const esAnulado = mov.estado === 'ANULADO'
                     const esGanar = mov.tipo === 'GANAR'
@@ -539,8 +610,30 @@ export const MovimientosView: React.FC<MovimientosViewProps> = ({
                                 )
                               })()}
                               {(mov.monto_sobrante || 0) > 0 && (
-                                <div className="text-[10px] text-emerald-600 font-medium">
-                                  Sobró: −{formatearMoneda(mov.monto_sobrante || 0)} ({mov.destino_sobrante})
+                                <div className="mt-1 flex justify-end">
+                                  {sobranteVinculado ? (
+                                    <button
+                                      type="button"
+                                      onClick={() => onVerDetalle(sobranteVinculado)}
+                                      className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-md text-[10px] font-bold bg-emerald-50 text-emerald-800 border border-emerald-200 hover:bg-emerald-100 transition-colors cursor-pointer"
+                                      title="Ver detalle del reparto del sobrante"
+                                    >
+                                      <span>↳ {sobranteVinculado.codigo}:</span>
+                                      <span className="font-black">
+                                        +{formatearMoneda(sobranteVinculado.monto_ganado || 0)}
+                                      </span>
+                                      {sobranteVinculado.reparto && (
+                                        <span className="opacity-80">
+                                          ({sobranteVinculado.reparto.length} part.)
+                                        </span>
+                                      )}
+                                      <Eye className="w-3 h-3 text-emerald-600" />
+                                    </button>
+                                  ) : (
+                                    <div className="text-[10px] text-emerald-600 font-medium">
+                                      Sobró: −{formatearMoneda(mov.monto_sobrante || 0)} ({mov.destino_sobrante})
+                                    </div>
+                                  )}
                                 </div>
                               )}
                             </div>
