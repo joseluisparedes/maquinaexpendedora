@@ -8,7 +8,6 @@ import {
   Camera,
   Upload,
   CheckCircle2,
-  Coins,
   Store,
   Receipt,
   FileText,
@@ -25,23 +24,27 @@ import type {
   DesgloseCompraLugar,
   ConfigReparto,
   AporteAdicional,
+  PorcentajeDetalle,
 } from '../types'
-import { calcularReparto, formatearMoneda } from '../utils/calculations'
+import { calcularPorcentajesSobrante, calcularReparto, formatearMoneda } from '../utils/calculations'
 import { comprimirImagen } from '../utils/imageHelper'
+import { SelectorRepartoSobrante } from './SelectorRepartoSobrante'
 
 interface EditarMovimientoModalProps {
   movimiento: Movimiento | null
+  movimientoSobranteVinculado?: Movimiento
   isOpen: boolean
   onClose: () => void
   participantes: Participante[]
   configs?: ConfigReparto[]
-  onGuardarEdicion: (movimientoActualizado: Movimiento) => void
+  onGuardarEdicion: (movimientoActualizado: Movimiento, porcentajesSobrante?: PorcentajeDetalle[]) => void
 }
 
 type ResultadoCompra = 'EXACTO' | 'SOBRANTE' | 'ADICIONAL'
 
 export const EditarMovimientoModal: React.FC<EditarMovimientoModalProps> = ({
   movimiento,
+  movimientoSobranteVinculado,
   isOpen,
   onClose,
   participantes,
@@ -67,7 +70,9 @@ export const EditarMovimientoModal: React.FC<EditarMovimientoModalProps> = ({
   const [montoAdicional, setMontoAdicional] = useState<number | ''>('')
   const [quienAportoAdicional, setQuienAportoAdicional] = useState<string>('')
   const [montoSobrante, setMontoSobrante] = useState<number | ''>('')
-  const [destinoSobrante, setDestinoSobrante] = useState<'CAJA' | 'REPARTO'>('CAJA')
+  const [sociosSobranteIds, setSociosSobranteIds] = useState<string[]>(() =>
+    participantes.filter((p) => p.activo && p.es_socio).map((p) => p.id)
+  )
   const [proveedor, setProveedor] = useState('')
   const [comprobantes, setComprobantes] = useState<string[]>([])
   const [cargandoFoto, setCargandoFoto] = useState(false)
@@ -111,7 +116,9 @@ export const EditarMovimientoModal: React.FC<EditarMovimientoModalProps> = ({
         setMontoAdicional('')
         setMontoSobrante('')
         setQuienAportoAdicional(participantes[0]?.id || '')
-        setDestinoSobrante('CAJA')
+        setSociosSobranteIds(
+          participantes.filter((p) => p.activo && p.es_socio).map((p) => p.id)
+        )
         setProveedor('')
         setDesgloseLugares([])
         setMostrarDesgloseLugares(false)
@@ -125,7 +132,18 @@ export const EditarMovimientoModal: React.FC<EditarMovimientoModalProps> = ({
         setTotalBoletaGasto(total)
         setProveedor(movimiento.proveedor || '')
         setQuienAportoAdicional(movimiento.quien_aporto_adicional || participantes[0]?.id || '')
-        setDestinoSobrante(movimiento.destino_sobrante === 'REPARTO' ? 'REPARTO' : 'CAJA')
+        const idsVinculados =
+          movimientoSobranteVinculado?.reparto && movimientoSobranteVinculado.reparto.length > 0
+            ? movimientoSobranteVinculado.reparto.map((r) => r.participante_id)
+            : movimientoSobranteVinculado?.snapshot_porcentajes &&
+              movimientoSobranteVinculado.snapshot_porcentajes.length > 0
+            ? movimientoSobranteVinculado.snapshot_porcentajes.map((s) => s.participante_id)
+            : []
+        setSociosSobranteIds(
+          idsVinculados.length > 0
+            ? idsVinculados
+            : participantes.filter((p) => p.activo && p.es_socio).map((p) => p.id)
+        )
 
         if (adicional > 0) {
           setResultadoCompra('ADICIONAL')
@@ -309,6 +327,23 @@ export const EditarMovimientoModal: React.FC<EditarMovimientoModalProps> = ({
   }, [participantes, quienAportoAdicional])
 
   // Configuración vigente según el origen de ganancia
+  const configGanancia = useMemo(() => {
+    return configs.find((c) => c.tipo === 'ganancia')
+  }, [configs])
+
+  const porcentajesSobrante = useMemo(() => {
+    return calcularPorcentajesSobrante(participantes, sociosSobranteIds, configGanancia)
+  }, [participantes, sociosSobranteIds, configGanancia])
+
+  const toggleSocioSobrante = (id: string) => {
+    setSociosSobranteIds((prev) => {
+      if (prev.includes(id)) {
+        return prev.length > 1 ? prev.filter((x) => x !== id) : prev
+      }
+      return [...prev, id]
+    })
+  }
+
   const configVigenteGanar = useMemo(() => {
     const cfgGan = configs.find((c) => c.tipo === 'ganancia')
     const cfgSob = configs.find((c) => c.tipo === 'sobrante')
@@ -523,7 +558,7 @@ export const EditarMovimientoModal: React.FC<EditarMovimientoModalProps> = ({
         fecha_devolucion_aporte: mismoAporte ? movimiento.fecha_devolucion_aporte : undefined,
         devuelto_por: mismoAporte ? movimiento.devuelto_por : undefined,
         monto_sobrante: sobranteFinal,
-        destino_sobrante: sobranteFinal > 0 ? destinoSobrante : 'NINGUNO',
+        destino_sobrante: sobranteFinal > 0 ? 'REPARTO' : 'NINGUNO',
         total_gastado: totalGastadoReal,
         comprobante_url: comprobantes.length > 0 ? comprobantes[0] : undefined,
         comprobantes: comprobantes.length > 0 ? comprobantes : undefined,
@@ -536,7 +571,7 @@ export const EditarMovimientoModal: React.FC<EditarMovimientoModalProps> = ({
         snapshot_porcentajes: undefined,
       }
 
-      onGuardarEdicion(actualizado)
+      onGuardarEdicion(actualizado, sobranteFinal > 0 ? porcentajesSobrante : undefined)
       onClose()
     }
   }
@@ -1163,49 +1198,15 @@ export const EditarMovimientoModal: React.FC<EditarMovimientoModalProps> = ({
                       )}
                     </div>
 
-                    {/* Destino del vuelto */}
-                    <div>
-                      <label className="block text-[11px] font-bold text-amber-950 uppercase mb-1.5">
-                        ¿Qué se hace con este vuelto de S/ {valorSobrante.toFixed(2)}?
-                      </label>
-                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-xs">
-                        <button
-                          type="button"
-                          onClick={() => setDestinoSobrante('CAJA')}
-                          className={`p-2.5 rounded-xl border text-left cursor-pointer transition-all ${
-                            destinoSobrante === 'CAJA'
-                              ? 'bg-white border-amber-500 ring-2 ring-amber-500/20 font-bold text-amber-950 shadow-2xs'
-                              : 'bg-white/60 border-amber-200/80 text-slate-700'
-                          }`}
-                        >
-                          <p className="font-bold flex items-center gap-1 text-slate-900">
-                            <Coins className="w-3.5 h-3.5 text-amber-600" />
-                            Regresar a la Caja
-                          </p>
-                          <p className="text-[10px] text-slate-500 mt-0.5 leading-tight">
-                            Queda como saldo a favor de la máquina
-                          </p>
-                        </button>
-
-                        <button
-                          type="button"
-                          onClick={() => setDestinoSobrante('REPARTO')}
-                          className={`p-2.5 rounded-xl border text-left cursor-pointer transition-all ${
-                            destinoSobrante === 'REPARTO'
-                              ? 'bg-white border-amber-500 ring-2 ring-amber-500/20 font-bold text-amber-950 shadow-2xs'
-                              : 'bg-white/60 border-amber-200/80 text-slate-700'
-                          }`}
-                        >
-                          <p className="font-bold flex items-center gap-1 text-slate-900">
-                            <Coins className="w-3.5 h-3.5 text-indigo-600" />
-                            Repartir entre Socios
-                          </p>
-                          <p className="text-[10px] text-slate-500 mt-0.5 leading-tight">
-                            Se divide según porcentajes pactados
-                          </p>
-                        </button>
-                      </div>
-                    </div>
+                    {/* Selección de socios para repartir el vuelto */}
+                    <SelectorRepartoSobrante
+                      participantes={participantes}
+                      seleccionadosIds={sociosSobranteIds}
+                      onToggleParticipante={toggleSocioSobrante}
+                      porcentajesSobrante={porcentajesSobrante}
+                      montoSobrante={valorSobrante}
+                      configGanancia={configGanancia}
+                    />
                   </div>
                 )}
 
@@ -1306,9 +1307,7 @@ export const EditarMovimientoModal: React.FC<EditarMovimientoModalProps> = ({
                       Salida Neta de Caja
                     </p>
                     <p className="text-lg font-black text-white mt-0.5">
-                      {formatearMoneda(
-                        Math.max(0, valorAsignado - (destinoSobrante === 'CAJA' ? valorSobrante : 0))
-                      )}
+                      {formatearMoneda(valorAsignado)}
                     </p>
                     <p className="text-[10px] text-slate-400">Efectivo final que salió de la máquina</p>
                   </div>
@@ -1326,10 +1325,8 @@ export const EditarMovimientoModal: React.FC<EditarMovimientoModalProps> = ({
                     <p>
                       Sacaste <strong>{formatearMoneda(valorAsignado)}</strong> de la caja, pero la mercadería costó solo{' '}
                       <strong className="text-amber-300">{formatearMoneda(totalGastadoReal)}</strong>. El vuelto de{' '}
-                      <strong>{formatearMoneda(valorSobrante)}</strong>{' '}
-                      {destinoSobrante === 'CAJA'
-                        ? 'regresa íntegro a la caja de la máquina.'
-                        : 'se reparte inmediatamente entre los 3 socios.'}
+                      <strong>{formatearMoneda(valorSobrante)}</strong> se reparte inmediatamente entre los{' '}
+                      <strong>{sociosSobranteIds.length}</strong> participantes seleccionados.
                     </p>
                   )}
                   {resultadoCompra === 'ADICIONAL' && (

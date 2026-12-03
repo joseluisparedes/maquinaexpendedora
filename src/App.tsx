@@ -33,6 +33,7 @@ import type {
   CicloMaquina,
   CicloFlujoCaja,
   TipoCiclo,
+  PorcentajeDetalle,
 } from './types'
 import { StorageService } from './utils/storage'
 import { DataService } from './utils/dataService'
@@ -544,10 +545,14 @@ export function App() {
   }
 
   // Actualizar movimiento editado (recalculando movimientos vinculados y ciclo si aplica)
-  const handleMovimientoActualizado = async (actualizado: Movimiento) => {
-    await DataService.updateMovimiento(actualizado)
-
+  const handleMovimientoActualizado = async (
+    actualizado: Movimiento,
+    porcentajesSobrante?: PorcentajeDetalle[]
+  ) => {
+    let movActualizadoFinal = actualizado
     let movSobranteActualizado: Movimiento | null = null
+    let movSobranteNuevo: Movimiento | null = null
+
     if (actualizado.movimiento_sobrante_repartido_id) {
       const movSob = movimientos.find(
         (m) => m.id === actualizado.movimiento_sobrante_repartido_id
@@ -560,7 +565,9 @@ export function App() {
         ) {
           const nuevoSobrante = actualizado.monto_sobrante || 0
           const porcentajesSob =
-            movSob.snapshot_porcentajes && movSob.snapshot_porcentajes.length > 0
+            porcentajesSobrante && porcentajesSobrante.length > 0
+              ? porcentajesSobrante
+              : movSob.snapshot_porcentajes && movSob.snapshot_porcentajes.length > 0
               ? movSob.snapshot_porcentajes
               : configs.find((c) => c.tipo === 'sobrante')?.detalles || []
           movSobranteActualizado = {
@@ -575,25 +582,60 @@ export function App() {
           movSobranteActualizado = {
             ...movSob,
             estado: 'ANULADO',
-            motivo_anulacion: 'Sobrante modificado o devuelto a caja al editar la compra',
+            motivo_anulacion: 'Sobrante modificado al editar la compra',
           }
         }
         await DataService.updateMovimiento(movSobranteActualizado)
       }
+    } else if (
+      actualizado.tipo === 'COMPRAR' &&
+      actualizado.destino_sobrante === 'REPARTO' &&
+      (actualizado.monto_sobrante || 0) > 0
+    ) {
+      const nuevoSobrante = actualizado.monto_sobrante || 0
+      const porcentajesSob =
+        porcentajesSobrante && porcentajesSobrante.length > 0
+          ? porcentajesSobrante
+          : configs.find((c) => c.tipo === 'sobrante')?.detalles || []
+      const idMovSobrante = 'mov-sob-' + Date.now()
+      movSobranteNuevo = {
+        id: idMovSobrante,
+        codigo: 'SOB-' + Date.now().toString().slice(-4),
+        fecha: actualizado.fecha,
+        tipo: 'GANAR',
+        descripcion: `Reparto de vuelto sobrante de compra ${actualizado.codigo}`,
+        registrado_por: actualizado.registrado_por,
+        estado: 'REGISTRADO',
+        monto_ganado: nuevoSobrante,
+        origen_ganancia: 'SOBRANTE_COMPRA',
+        origen_movimiento_id: actualizado.id,
+        ciclo_id: actualizado.ciclo_id,
+        snapshot_porcentajes: [...porcentajesSob],
+        reparto: calcularReparto(nuevoSobrante, porcentajesSob),
+        creado_el: new Date().toISOString(),
+      }
+      movActualizadoFinal = {
+        ...actualizado,
+        movimiento_sobrante_repartido_id: idMovSobrante,
+      }
+      await DataService.saveMovimiento(movSobranteNuevo)
     }
 
-    setMovimientos((prev) =>
-      prev.map((m) => {
-        if (m.id === actualizado.id) return actualizado
+    await DataService.updateMovimiento(movActualizadoFinal)
+
+    setMovimientos((prev) => {
+      const actualizados = prev.map((m) => {
+        if (m.id === movActualizadoFinal.id) return movActualizadoFinal
         if (movSobranteActualizado && m.id === movSobranteActualizado.id) {
           return movSobranteActualizado
         }
         return m
       })
-    )
+      return movSobranteNuevo ? [movSobranteNuevo, ...actualizados] : actualizados
+    })
 
-    if (detalleMov && detalleMov.id === actualizado.id) {
-      setDetalleMov(actualizado)
+    if (detalleMov && detalleMov.id === movActualizadoFinal.id) {
+      setDetalleMov(movActualizadoFinal)
     }
 
     // Sincronizar ciclo vinculado si existe
@@ -1078,6 +1120,11 @@ export function App() {
       <EditarMovimientoModal
         isOpen={Boolean(movAEditar)}
         movimiento={movAEditar}
+        movimientoSobranteVinculado={
+          movAEditar?.movimiento_sobrante_repartido_id
+            ? movimientos.find((m) => m.id === movAEditar.movimiento_sobrante_repartido_id)
+            : undefined
+        }
         onClose={() => setMovAEditar(null)}
         participantes={participantes}
         configs={configs}

@@ -6,10 +6,8 @@ import {
   Plus,
   Trash2,
   CheckCircle2,
-  Coins,
   Receipt,
   HelpCircle,
-  Users,
   Store,
   ChevronDown,
   ChevronUp,
@@ -31,8 +29,9 @@ import {
   GLOSAS_COMPRA_DEFAULT,
   GLOSAS_GANAR_DEFAULT,
 } from '../utils/storage'
-import { calcularReparto, formatearMoneda } from '../utils/calculations'
+import { calcularPorcentajesSobrante, calcularReparto, formatearMoneda } from '../utils/calculations'
 import { comprimirImagen, descargarImagen } from '../utils/imageHelper'
+import { SelectorRepartoSobrante } from './SelectorRepartoSobrante'
 
 interface RegistrarMovimientoModalProps {
   isOpen: boolean
@@ -76,6 +75,9 @@ export const RegistrarMovimientoModal: React.FC<RegistrarMovimientoModalProps> =
       setMontoSobrante('')
       setMontoAdicional('')
       setResultadoCompra('EXACTO')
+      setSociosSobranteIds(
+        participantes.filter((p) => p.activo && p.es_socio).map((p) => p.id)
+      )
       setProveedoresSeleccionados([])
       setTextoProveedor('')
       setDesgloseLugares([])
@@ -122,7 +124,9 @@ export const RegistrarMovimientoModal: React.FC<RegistrarMovimientoModalProps> =
     usuarioActual?.id || participantes[0]?.id || ''
   )
   const [montoSobrante, setMontoSobrante] = useState<number | ''>('')
-  const [destinoSobrante, setDestinoSobrante] = useState<'CAJA' | 'REPARTO'>('CAJA')
+  const [sociosSobranteIds, setSociosSobranteIds] = useState<string[]>(() =>
+    participantes.filter((p) => p.activo && p.es_socio).map((p) => p.id)
+  )
   const [proveedoresSeleccionados, setProveedoresSeleccionados] = useState<string[]>([])
   const [textoProveedor, setTextoProveedor] = useState<string>('')
   const [comprobantes, setComprobantes] = useState<string[]>([])
@@ -264,9 +268,18 @@ export const RegistrarMovimientoModal: React.FC<RegistrarMovimientoModalProps> =
     return StorageService.getConfiguracionVigente('ganancia', fecha)
   }, [fecha])
 
-  const configSobrante = useMemo(() => {
-    return StorageService.getConfiguracionVigente('sobrante', fecha)
-  }, [fecha])
+  const porcentajesSobrante = useMemo(() => {
+    return calcularPorcentajesSobrante(participantes, sociosSobranteIds, configGanancia)
+  }, [participantes, sociosSobranteIds, configGanancia])
+
+  const toggleSocioSobrante = (id: string) => {
+    setSociosSobranteIds((prev) => {
+      if (prev.includes(id)) {
+        return prev.length > 1 ? prev.filter((x) => x !== id) : prev
+      }
+      return [...prev, id]
+    })
+  }
 
   // Cálculo en vivo del reparto para Ganar
   const repartoCalculado = useMemo(() => {
@@ -511,14 +524,12 @@ export const RegistrarMovimientoModal: React.FC<RegistrarMovimientoModalProps> =
       }
 
       let movSobranteGenerado: Movimiento | undefined = undefined
-      const destinoFinal = valorSobrante > 0 ? destinoSobrante : 'NINGUNO'
+      const destinoFinal = valorSobrante > 0 ? 'REPARTO' : 'NINGUNO'
       let idMovSobrante: string | undefined = undefined
 
-      if (valorSobrante > 0 && destinoSobrante === 'REPARTO') {
+      if (valorSobrante > 0) {
         idMovSobrante = 'mov-sob-' + Date.now()
-        const repartoSocios = configSobrante
-          ? calcularReparto(valorSobrante, configSobrante.detalles)
-          : []
+        const repartoSocios = calcularReparto(valorSobrante, porcentajesSobrante)
 
         movSobranteGenerado = {
           id: idMovSobrante,
@@ -531,7 +542,7 @@ export const RegistrarMovimientoModal: React.FC<RegistrarMovimientoModalProps> =
           monto_ganado: valorSobrante,
           origen_ganancia: 'SOBRANTE_COMPRA',
           origen_movimiento_id: movId,
-          snapshot_porcentajes: configSobrante ? [...configSobrante.detalles] : [],
+          snapshot_porcentajes: [...porcentajesSobrante],
           reparto: repartoSocios,
           creado_el: new Date().toISOString(),
         }
@@ -1117,49 +1128,15 @@ export const RegistrarMovimientoModal: React.FC<RegistrarMovimientoModalProps> =
                         )}
                       </div>
 
-                      {/* Destino del vuelto */}
-                      <div>
-                        <label className="block text-[11px] font-bold text-amber-950 uppercase mb-1.5">
-                          ¿Qué se hace con este vuelto de S/ {valorSobrante.toFixed(2)}?
-                        </label>
-                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-xs">
-                          <button
-                            type="button"
-                            onClick={() => setDestinoSobrante('CAJA')}
-                            className={`p-2.5 rounded-xl border text-left cursor-pointer transition-all ${
-                              destinoSobrante === 'CAJA'
-                                ? 'bg-white border-amber-500 ring-2 ring-amber-500/20 font-bold text-amber-950 shadow-2xs'
-                                : 'bg-white/60 border-amber-200/80 text-slate-700'
-                            }`}
-                          >
-                            <p className="font-bold flex items-center gap-1 text-slate-900">
-                              <Coins className="w-3.5 h-3.5 text-amber-600" />
-                              Regresar a la Caja
-                            </p>
-                            <p className="text-[10px] text-slate-500 mt-0.5 leading-tight">
-                              Queda como saldo a favor de la máquina para la próxima compra
-                            </p>
-                          </button>
-
-                          <button
-                            type="button"
-                            onClick={() => setDestinoSobrante('REPARTO')}
-                            className={`p-2.5 rounded-xl border text-left cursor-pointer transition-all ${
-                              destinoSobrante === 'REPARTO'
-                                ? 'bg-white border-amber-500 ring-2 ring-amber-500/20 font-bold text-amber-950 shadow-2xs'
-                                : 'bg-white/60 border-amber-200/80 text-slate-700'
-                            }`}
-                          >
-                            <p className="font-bold flex items-center gap-1 text-slate-900">
-                              <Users className="w-3.5 h-3.5 text-indigo-600" />
-                              Repartir entre Socios
-                            </p>
-                            <p className="text-[10px] text-slate-500 mt-0.5 leading-tight">
-                              Se divide según porcentajes (José Luis 40%, Marlon 30%, Jesús 30%)
-                            </p>
-                          </button>
-                        </div>
-                      </div>
+                      {/* Selección de socios para repartir el vuelto */}
+                      <SelectorRepartoSobrante
+                        participantes={participantes}
+                        seleccionadosIds={sociosSobranteIds}
+                        onToggleParticipante={toggleSocioSobrante}
+                        porcentajesSobrante={porcentajesSobrante}
+                        montoSobrante={valorSobrante}
+                        configGanancia={configGanancia}
+                      />
                     </div>
                   )}
 
@@ -1261,9 +1238,7 @@ export const RegistrarMovimientoModal: React.FC<RegistrarMovimientoModalProps> =
                         Salida Neta de Caja
                       </p>
                       <p className="text-lg font-black text-white mt-0.5">
-                        {formatearMoneda(
-                          Math.max(0, valorAsignado - (destinoSobrante === 'CAJA' ? valorSobrante : 0))
-                        )}
+                        {formatearMoneda(valorAsignado)}
                       </p>
                       <p className="text-[10px] text-slate-400">Efectivo final que salió de la máquina</p>
                     </div>
@@ -1282,10 +1257,8 @@ export const RegistrarMovimientoModal: React.FC<RegistrarMovimientoModalProps> =
                       <p>
                         Sacaste <strong>{formatearMoneda(valorAsignado)}</strong> de la caja, pero la mercadería costó solo{' '}
                         <strong className="text-amber-300">{formatearMoneda(totalGastadoReal)}</strong>. El vuelto de{' '}
-                        <strong>{formatearMoneda(valorSobrante)}</strong>{' '}
-                        {destinoSobrante === 'CAJA'
-                          ? 'regresa íntegro a la caja de la máquina.'
-                          : 'se reparte inmediatamente entre los 3 socios.'}
+                        <strong>{formatearMoneda(valorSobrante)}</strong> se reparte inmediatamente entre los{' '}
+                        <strong>{sociosSobranteIds.length}</strong> participantes seleccionados.
                       </p>
                     )}
                     {resultadoCompra === 'ADICIONAL' && (

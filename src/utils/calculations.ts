@@ -1,5 +1,6 @@
 import type {
   CicloFlujoCaja,
+  ConfigReparto,
   Movimiento,
   Participante,
   PorcentajeDetalle,
@@ -38,6 +39,109 @@ export function calcularReparto(monto: number, porcentajes: PorcentajeDetalle[])
   }
 
   return resultados
+}
+
+/**
+ * Calcula los porcentajes de reparto para el sobrante de una compra.
+ * - Los socios seleccionados se dividen en partes iguales el porcentaje restante.
+ * - Los participantes adicionales (no socios, ej. Rosita o Elsa) mantienen su porcentaje configurado en ganancia.
+ */
+export function calcularPorcentajesSobrante(
+  participantes: Participante[],
+  idsSeleccionados: string[],
+  configGanancia?: ConfigReparto
+): PorcentajeDetalle[] {
+  const seleccionados = participantes.filter((p) => idsSeleccionados.includes(p.id))
+  if (seleccionados.length === 0) return []
+
+  const sociosSel = seleccionados.filter((p) => p.es_socio)
+  const adicionalesSel = seleccionados.filter((p) => !p.es_socio)
+
+  const mapaPorcentajes = new Map<string, number>()
+
+  if (adicionalesSel.length === 0) {
+    // Solo socios: partes iguales
+    let acum = 0
+    sociosSel.forEach((s, idx) => {
+      if (idx === sociosSel.length - 1) {
+        mapaPorcentajes.set(s.id, Number((100 - acum).toFixed(2)))
+      } else {
+        const pct = Number((100 / sociosSel.length).toFixed(2))
+        acum = Number((acum + pct).toFixed(2))
+        mapaPorcentajes.set(s.id, pct)
+      }
+    })
+  } else {
+    // Adicionales usan su porcentaje configurado en ganancia
+    let sumaAdicionales = 0
+    const pctAdicionales = new Map<string, number>()
+    adicionalesSel.forEach((a) => {
+      const pct = configGanancia?.detalles.find((d) => d.participante_id === a.id)?.porcentaje ?? 0
+      pctAdicionales.set(a.id, pct)
+      sumaAdicionales = Number((sumaAdicionales + pct).toFixed(2))
+    })
+
+    if (sociosSel.length === 0) {
+      // Solo adicionales seleccionados: normalizar a 100%
+      if (sumaAdicionales > 0) {
+        let acum = 0
+        adicionalesSel.forEach((a, idx) => {
+          if (idx === adicionalesSel.length - 1) {
+            mapaPorcentajes.set(a.id, Number((100 - acum).toFixed(2)))
+          } else {
+            const pct = Number((((pctAdicionales.get(a.id) || 0) / sumaAdicionales) * 100).toFixed(2))
+            acum = Number((acum + pct).toFixed(2))
+            mapaPorcentajes.set(a.id, pct)
+          }
+        })
+      } else {
+        let acum = 0
+        adicionalesSel.forEach((a, idx) => {
+          if (idx === adicionalesSel.length - 1) {
+            mapaPorcentajes.set(a.id, Number((100 - acum).toFixed(2)))
+          } else {
+            const pct = Number((100 / adicionalesSel.length).toFixed(2))
+            acum = Number((acum + pct).toFixed(2))
+            mapaPorcentajes.set(a.id, pct)
+          }
+        })
+      }
+    } else if (sumaAdicionales >= 100) {
+      // Caso extremo: los adicionales ya suman >= 100%
+      let acum = 0
+      adicionalesSel.forEach((a, idx) => {
+        if (idx === adicionalesSel.length - 1) {
+          mapaPorcentajes.set(a.id, Number((100 - acum).toFixed(2)))
+        } else {
+          const pct = Number((((pctAdicionales.get(a.id) || 0) / sumaAdicionales) * 100).toFixed(2))
+          acum = Number((acum + pct).toFixed(2))
+          mapaPorcentajes.set(a.id, pct)
+        }
+      })
+      sociosSel.forEach((s) => mapaPorcentajes.set(s.id, 0))
+    } else {
+      // Asignar su porcentaje configurado a adicionales y repartir el resto en partes iguales entre socios
+      adicionalesSel.forEach((a) => {
+        mapaPorcentajes.set(a.id, pctAdicionales.get(a.id) || 0)
+      })
+      const restante = Number((100 - sumaAdicionales).toFixed(2))
+      let acumSocios = 0
+      sociosSel.forEach((s, idx) => {
+        if (idx === sociosSel.length - 1) {
+          mapaPorcentajes.set(s.id, Number((restante - acumSocios).toFixed(2)))
+        } else {
+          const pct = Number((restante / sociosSel.length).toFixed(2))
+          acumSocios = Number((acumSocios + pct).toFixed(2))
+          mapaPorcentajes.set(s.id, pct)
+        }
+      })
+    }
+  }
+
+  return seleccionados.map((p) => ({
+    participante_id: p.id,
+    porcentaje: mapaPorcentajes.get(p.id) ?? 0,
+  }))
 }
 
 export interface BalanceMetricas {
