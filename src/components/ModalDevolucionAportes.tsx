@@ -27,6 +27,7 @@ import {
   obtenerTodasLasDeudas,
   type ResumenDeudaEntreSocios,
 } from '../utils/deudasHelper'
+import { useDialog } from '../context/DialogContext'
 
 interface ModalDevolucionAportesProps {
   isOpen: boolean
@@ -77,6 +78,7 @@ export const ModalDevolucionAportes: React.FC<ModalDevolucionAportesProps> = ({
   const [fotoEnPantallaCompleta, setFotoEnPantallaCompleta] = useState<string | null>(null)
 
   const cameraInputRef = useRef<HTMLInputElement>(null)
+  const { mostrarAviso } = useDialog()
   const fileInputRef = useRef<HTMLInputElement>(null)
 
   // Obtener métricas y deudas organizadas
@@ -142,7 +144,11 @@ export const ModalDevolucionAportes: React.FC<ModalDevolucionAportesProps> = ({
       }
       setComprobantesPago((prev) => [...prev, ...nuevasFotos])
     } catch {
-      alert('Error procesando alguna de las imágenes.')
+      mostrarAviso({
+        tipo: 'error',
+        titulo: 'Error con imagen',
+        mensaje: 'Ocurrió un error procesando alguna de las imágenes.',
+      })
     } finally {
       setProcesandoImagenes(false)
       if (e.target) e.target.value = ''
@@ -157,7 +163,11 @@ export const ModalDevolucionAportes: React.FC<ModalDevolucionAportesProps> = ({
   const handleGuardarPagoDeudor = async (resumen: ResumenDeudaEntreSocios) => {
     const valorMonto = parseFloat(montoPago)
     if (isNaN(valorMonto) || valorMonto <= 0) {
-      alert('Por favor ingresa un monto válido mayor a 0.')
+      mostrarAviso({
+        tipo: 'alerta',
+        titulo: 'Monto inválido',
+        mensaje: 'Por favor ingresa un monto válido mayor a 0.',
+      })
       return
     }
 
@@ -177,7 +187,11 @@ export const ModalDevolucionAportes: React.FC<ModalDevolucionAportesProps> = ({
       await onActualizarDeuda(resumen.movimiento.id, deudaActualizada)
       setDeudaSeleccionadaParaPagar(null)
     } catch (err: any) {
-      alert('Error guardando el pago: ' + (err?.message || 'Error inesperado'))
+      mostrarAviso({
+        tipo: 'error',
+        titulo: 'Error al guardar pago',
+        mensaje: err?.message || 'Error inesperado al guardar el pago.',
+      })
     } finally {
       setGuardandoId(null)
     }
@@ -236,7 +250,11 @@ export const ModalDevolucionAportes: React.FC<ModalDevolucionAportesProps> = ({
       await onActualizarDeuda(resumen.movimiento.id, deudaActualizada)
       setModalConfirmacion(null)
     } catch (err: any) {
-      alert('Error confirmando el saldo: ' + (err?.message || 'Error inesperado'))
+      mostrarAviso({
+        tipo: 'error',
+        titulo: 'Error al confirmar saldo',
+        mensaje: err?.message || 'Error inesperado al confirmar el saldo.',
+      })
     } finally {
       setGuardandoId(null)
     }

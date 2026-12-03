@@ -32,6 +32,7 @@ import {
 import { calcularPorcentajesSobrante, calcularReparto, formatearMoneda } from '../utils/calculations'
 import { comprimirImagen, descargarImagen } from '../utils/imageHelper'
 import { SelectorRepartoSobrante } from './SelectorRepartoSobrante'
+import { useDialog } from '../context/DialogContext'
 
 interface RegistrarMovimientoModalProps {
   isOpen: boolean
@@ -54,6 +55,7 @@ export const RegistrarMovimientoModal: React.FC<RegistrarMovimientoModalProps> =
   usuarioActual,
   onMovimientoGuardado,
 }) => {
+  const { mostrarAviso } = useDialog()
   const hoyStr = new Date().toISOString().slice(0, 10)
   const [tipo, setTipo] = useState<'GANAR' | 'COMPRAR'>(tipoInicial)
   const [fecha, setFecha] = useState<string>(hoyStr)
@@ -252,7 +254,11 @@ export const RegistrarMovimientoModal: React.FC<RegistrarMovimientoModalProps> =
       }
       setComprobantes((prev) => [...prev, ...nuevasFotos])
     } catch {
-      alert('Ocurrió un error al procesar las imágenes. Intenta nuevamente.')
+      mostrarAviso({
+        tipo: 'error',
+        titulo: 'Error con imagen',
+        mensaje: 'Ocurrió un error al procesar las imágenes. Intenta nuevamente.',
+      })
     } finally {
       setCargandoFoto(false)
       e.target.value = ''
@@ -490,7 +496,11 @@ export const RegistrarMovimientoModal: React.FC<RegistrarMovimientoModalProps> =
     if (tipo === 'GANAR') {
       const monto = typeof montoGanado === 'number' ? montoGanado : 0
       if (monto <= 0) {
-        alert('Por favor ingresa un monto ganado válido (mayor a 0)')
+        mostrarAviso({
+          tipo: 'alerta',
+          titulo: 'Monto inválido',
+          mensaje: 'Por favor ingresa un monto ganado válido (mayor a 0).',
+        })
         return
       }
 
@@ -514,12 +524,20 @@ export const RegistrarMovimientoModal: React.FC<RegistrarMovimientoModalProps> =
       onMovimientoGuardado(nuevoMov)
     } else {
       if (errorSobrante) {
-        alert(errorSobrante)
+        mostrarAviso({
+          tipo: 'alerta',
+          titulo: 'Revisa el vuelto',
+          mensaje: errorSobrante,
+        })
         return
       }
 
       if (valorAsignado <= 0 && valorAdicional <= 0) {
-        alert('Debes ingresar al menos el dinero sacado de la caja o el dinero aportado de bolsillo.')
+        mostrarAviso({
+          tipo: 'alerta',
+          titulo: 'Falta monto',
+          mensaje: 'Debes ingresar al menos el dinero sacado de la caja o el dinero aportado de bolsillo.',
+        })
         return
       }
 

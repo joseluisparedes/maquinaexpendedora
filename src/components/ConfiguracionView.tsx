@@ -25,6 +25,7 @@ import {
   GLOSAS_COMPRA_DEFAULT,
   GLOSAS_GANAR_DEFAULT,
 } from '../utils/storage'
+import { useDialog } from '../context/DialogContext'
 
 interface ConfiguracionViewProps {
   configs: ConfigReparto[]
@@ -47,6 +48,7 @@ export const ConfiguracionView: React.FC<ConfiguracionViewProps> = ({
   onVerificarConexion,
   onVaciarMovimientos,
 }) => {
+  const { mostrarAviso } = useDialog()
   const hoyStr = new Date().toISOString().slice(0, 10)
 
   // Obtener config vigentes actuales
@@ -176,7 +178,11 @@ export const ConfiguracionView: React.FC<ConfiguracionViewProps> = ({
   const handleGuardarGanancias = (e: React.FormEvent) => {
     e.preventDefault()
     if (!cuadraGanancias) {
-      alert(`La suma debe ser exactamente 100%. Actualmente suma ${sumaGanancias}%.`)
+      mostrarAviso({
+        tipo: 'alerta',
+        titulo: 'Porcentajes incompletos',
+        mensaje: `La suma debe ser exactamente 100%. Actualmente suma ${sumaGanancias}%.`,
+      })
       return
     }
 
@@ -198,7 +204,11 @@ export const ConfiguracionView: React.FC<ConfiguracionViewProps> = ({
   const handleGuardarSobrantes = (e: React.FormEvent) => {
     e.preventDefault()
     if (!cuadraSobrantes) {
-      alert(`La suma debe ser exactamente 100%. Actualmente suma ${sumaSobrantes}%.`)
+      mostrarAviso({
+        tipo: 'alerta',
+        titulo: 'Porcentajes incompletos',
+        mensaje: `La suma debe ser exactamente 100%. Actualmente suma ${sumaSobrantes}%.`,
+      })
       return
     }
 
@@ -238,10 +248,18 @@ export const ConfiguracionView: React.FC<ConfiguracionViewProps> = ({
     reader.onload = (event) => {
       const content = event.target?.result as string
       if (StorageService.importarBackup(content)) {
-        alert('Datos importados correctamente.')
+        mostrarAviso({
+          tipo: 'exito',
+          titulo: 'Backup importado',
+          mensaje: 'Los datos se importaron correctamente.',
+        })
         onRecargarTodo()
       } else {
-        alert('Archivo de backup inválido.')
+        mostrarAviso({
+          tipo: 'error',
+          titulo: 'Archivo inválido',
+          mensaje: 'El archivo de backup seleccionado no es válido o está dañado.',
+        })
       }
     }
     reader.readAsText(file)

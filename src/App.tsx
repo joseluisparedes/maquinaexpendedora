@@ -39,8 +39,10 @@ import { StorageService } from './utils/storage'
 import { DataService } from './utils/dataService'
 import { calcularBalance, calcularReparto } from './utils/calculations'
 import { actualizarDeudaEnMovimiento, obtenerMetricasDeudasUsuario } from './utils/deudasHelper'
+import { useDialog } from './context/DialogContext'
 
 export function App() {
+  const { confirmar } = useDialog()
   // Sesión de Usuario Activa
   const [usuarioActual, setUsuarioActual] = useState<Participante | null>(() =>
     StorageService.getSesionUsuario()
@@ -312,7 +314,15 @@ export function App() {
 
   // Cancelar ciclo activo manualmente
   const handleCancelarCiclo = async (cicloId: string) => {
-    if (window.confirm('¿Deseas cancelar este ciclo activo?')) {
+    const ok = await confirmar({
+      tipo: 'alerta',
+      titulo: 'Cancelar ciclo activo',
+      mensaje: '¿Deseas cancelar este ciclo activo?',
+      textoConfirmar: 'Sí, cancelar ciclo',
+      textoCancelar: 'Volver',
+      esPeligroso: true,
+    })
+    if (ok) {
       const ciclo = ciclos.find((c) => c.id === cicloId)
       if (!ciclo) return
       const ahora = new Date()
@@ -867,11 +877,16 @@ export function App() {
   // Restaurar aplicativo de fábrica (Solo Admin): vacía movimientos, ciclos y multimedias
   const handleVaciarMovimientos = async () => {
     if (!permisos.puede_gestionar_usuarios) return
-    if (
-      window.confirm(
-        '¿Estás seguro de que deseas RESTAURAR DE FÁBRICA el aplicativo? Esta acción eliminará permanentemente todos los movimientos, ciclos de máquina y fotos/multimedias cargados tanto en Supabase como en tu navegador.'
-      )
-    ) {
+    const ok = await confirmar({
+      tipo: 'error',
+      titulo: 'Restaurar aplicativo de fábrica',
+      mensaje:
+        '¿Estás seguro de que deseas RESTAURAR DE FÁBRICA el aplicativo? Esta acción eliminará permanentemente todos los movimientos, ciclos de máquina y fotos/multimedias cargados tanto en Supabase como en tu navegador.',
+      textoConfirmar: 'Sí, restaurar todo',
+      textoCancelar: 'Cancelar',
+      esPeligroso: true,
+    })
+    if (ok) {
       await DataService.restaurarDeFabrica()
       setMovimientos([])
       setCiclos([])

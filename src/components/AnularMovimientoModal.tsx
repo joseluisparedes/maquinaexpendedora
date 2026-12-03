@@ -1,6 +1,7 @@
 import React, { useState } from 'react'
 import { X, AlertTriangle, Ban } from 'lucide-react'
 import type { Movimiento } from '../types'
+import { useDialog } from '../context/DialogContext'
 
 interface AnularMovimientoModalProps {
   movimiento: Movimiento | null
@@ -13,6 +14,7 @@ export const AnularMovimientoModal: React.FC<AnularMovimientoModalProps> = ({
   onClose,
   onConfirmarAnulacion,
 }) => {
+  const { mostrarAviso } = useDialog()
   const [motivo, setMotivo] = useState('')
 
   if (!movimiento) return null
@@ -20,7 +22,11 @@ export const AnularMovimientoModal: React.FC<AnularMovimientoModalProps> = ({
   const handleConfirmar = (e: React.FormEvent) => {
     e.preventDefault()
     if (!motivo.trim()) {
-      alert('Debes indicar un motivo para anular este movimiento.')
+      mostrarAviso({
+        tipo: 'alerta',
+        titulo: 'Motivo requerido',
+        mensaje: 'Debes indicar un motivo para anular este movimiento.',
+      })
       return
     }
     onConfirmarAnulacion(movimiento.id, motivo.trim())

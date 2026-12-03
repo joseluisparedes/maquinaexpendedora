@@ -23,6 +23,7 @@ import {
   calcularFlujoCiclo,
   formatearMoneda,
 } from '../utils/calculations'
+import { useDialog } from '../context/DialogContext'
 import { StorageService } from '../utils/storage'
 
 interface CiclosFlujoCajaViewProps {
@@ -248,11 +249,20 @@ export const CiclosFlujoCajaView: React.FC<CiclosFlujoCajaViewProps> = ({
     await onActualizarCiclo(actualizado)
   }
 
+  const { confirmar } = useDialog()
+
   const handleEliminar = async (ciclo: CicloFlujoCaja) => {
     if (!esSocioOAdmin) return
-    if (!window.confirm(`¿Eliminar el ciclo "${ciclo.nombre}"? (No afecta los movimientos ni saldos).`)) {
-      return
-    }
+    const ok = await confirmar({
+      tipo: 'error',
+      titulo: 'Eliminar ciclo de flujo',
+      mensaje: `¿Eliminar el ciclo "${ciclo.nombre}"?`,
+      detalle: 'Esta acción solo elimina la agrupación del ciclo; no afecta los movimientos ni los saldos.',
+      textoConfirmar: 'Eliminar ciclo',
+      textoCancelar: 'Cancelar',
+      esPeligroso: true,
+    })
+    if (!ok) return
     await onEliminarCiclo(ciclo.id)
   }
 

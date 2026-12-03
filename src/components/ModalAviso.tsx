@@ -19,6 +19,7 @@ export interface ModalAvisoData {
     texto: string
     onClick: () => void
     icono?: React.ReactNode
+    variante?: 'primario' | 'peligro'
   }
   textoBotonCerrar?: string
 }
@@ -77,7 +78,7 @@ export const ModalAviso: React.FC<ModalAvisoProps> = ({ data, onClose }) => {
 
   return (
     <div
-      className="fixed inset-0 z-60 flex items-center justify-center p-4 bg-slate-950/70 backdrop-blur-xs animate-in fade-in"
+      className="fixed inset-0 z-[90] flex items-center justify-center p-4 bg-slate-950/70 backdrop-blur-xs animate-in fade-in"
       onClick={onClose}
     >
       <div
@@ -155,7 +156,11 @@ export const ModalAviso: React.FC<ModalAvisoProps> = ({ data, onClose }) => {
                 onClose()
                 accionPrincipal.onClick()
               }}
-              className="flex-1 py-3 px-4 bg-gradient-to-r from-indigo-600 via-indigo-700 to-purple-600 hover:from-indigo-700 hover:to-purple-700 text-white font-black text-xs sm:text-sm rounded-2xl shadow-md shadow-indigo-200/50 flex items-center justify-center gap-2 transition-transform active:scale-95 cursor-pointer"
+              className={`flex-1 py-3 px-4 text-white font-black text-xs sm:text-sm rounded-2xl shadow-md flex items-center justify-center gap-2 transition-transform active:scale-95 cursor-pointer ${
+                accionPrincipal.variante === 'peligro'
+                  ? 'bg-gradient-to-r from-rose-600 to-red-600 hover:from-rose-700 hover:to-red-700 shadow-rose-200/50'
+                  : 'bg-gradient-to-r from-indigo-600 via-indigo-700 to-purple-600 hover:from-indigo-700 hover:to-purple-700 shadow-indigo-200/50'
+              }`}
             >
               {accionPrincipal.icono || <ArrowRight className="w-4 h-4" />}
               <span>{accionPrincipal.texto}</span>

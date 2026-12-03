@@ -9,6 +9,7 @@ import {
   Trash2,
 } from 'lucide-react'
 import type { FotoMaquina, Participante, PermisosRol } from '../types'
+import { useDialog } from '../context/DialogContext'
 
 interface GaleriaFotosModalProps {
   isOpen: boolean
@@ -31,6 +32,7 @@ export const GaleriaFotosModal: React.FC<GaleriaFotosModalProps> = ({
   onAbrirNuevaFoto,
   onEliminarFoto,
 }) => {
+  const { confirmar } = useDialog()
   const [filtroTipo, setFiltroTipo] = useState<'TODOS' | 'ANTES' | 'DESPUES'>('TODOS')
   const [fotoEnGrande, setFotoEnGrande] = useState<FotoMaquina | null>(null)
   const [eliminandoId, setEliminandoId] = useState<string | null>(null)
@@ -42,7 +44,15 @@ export const GaleriaFotosModal: React.FC<GaleriaFotosModalProps> = ({
   )
 
   const handleEliminarClick = async (foto: FotoMaquina) => {
-    if (!window.confirm('¿Estás seguro de que deseas eliminar esta fotografía del historial?')) {
+    const ok = await confirmar({
+      tipo: 'error',
+      titulo: 'Eliminar fotografía',
+      mensaje: '¿Estás seguro de que deseas eliminar esta fotografía del historial?',
+      textoConfirmar: 'Eliminar foto',
+      textoCancelar: 'Cancelar',
+      esPeligroso: true,
+    })
+    if (!ok) {
       return
     }
     if (onEliminarFoto) {

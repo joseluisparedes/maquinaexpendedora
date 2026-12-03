@@ -17,6 +17,7 @@ import {
 } from 'lucide-react'
 import type { Movimiento, Participante } from '../types'
 import { calcularBalance, formatearMoneda } from '../utils/calculations'
+import { useDialog } from '../context/DialogContext'
 
 interface DetalleCajaModalProps {
   isOpen: boolean
@@ -62,6 +63,7 @@ export const DetalleCajaModal: React.FC<DetalleCajaModalProps> = ({
   onCambiarEstadoAporte,
   onAbrirModalDevolucion,
 }) => {
+  const { confirmar } = useDialog()
   const [filtroTipo, setFiltroTipo] = useState<'TODOS' | 'ENTRADAS' | 'SALIDAS'>('TODOS')
   const [mostrarHistorialDevueltos, setMostrarHistorialDevueltos] = useState(false)
   const [procesandoAporteId, setProcesandoAporteId] = useState<string | null>(null)
@@ -241,11 +243,14 @@ export const DetalleCajaModal: React.FC<DetalleCajaModalProps> = ({
   }, [flujoCompleto, filtroTipo])
 
   const handleMarcarDevuelto = async (ap: AporteDetalleItem) => {
-    if (
-      window.confirm(
-        `¿Confirmar que ya se le devolvió / reembolsó ${formatearMoneda(ap.monto)} al socio ${ap.socioNombre} por el movimiento ${ap.codigo}?`
-      )
-    ) {
+    const ok = await confirmar({
+      tipo: 'info',
+      titulo: 'Confirmar reembolso',
+      mensaje: `¿Confirmar que ya se le devolvió / reembolsó ${formatearMoneda(ap.monto)} al socio ${ap.socioNombre} por el movimiento ${ap.codigo}?`,
+      textoConfirmar: 'Sí, ya fue devuelto',
+      textoCancelar: 'Cancelar',
+    })
+    if (ok) {
       if (onCambiarEstadoAporte) {
         setProcesandoAporteId(ap.movimientoId)
         try {
@@ -258,11 +263,15 @@ export const DetalleCajaModal: React.FC<DetalleCajaModalProps> = ({
   }
 
   const handleRevertirDevuelto = async (ap: AporteDetalleItem) => {
-    if (
-      window.confirm(
-        `¿Deseas revertir este reembolso de ${formatearMoneda(ap.monto)} a ${ap.socioNombre} y volver a marcarlo como PENDIENTE?`
-      )
-    ) {
+    const ok = await confirmar({
+      tipo: 'alerta',
+      titulo: 'Revertir reembolso',
+      mensaje: `¿Deseas revertir este reembolso de ${formatearMoneda(ap.monto)} a ${ap.socioNombre} y volver a marcarlo como PENDIENTE?`,
+      textoConfirmar: 'Sí, revertir',
+      textoCancelar: 'Cancelar',
+      esPeligroso: true,
+    })
+    if (ok) {
       if (onCambiarEstadoAporte) {
         setProcesandoAporteId(ap.movimientoId)
         try {

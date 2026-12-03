@@ -150,11 +150,7 @@ export const TarjetaCicloActivo: React.FC<TarjetaCicloActivoProps> = ({
           {esAdmin && onCancelarCiclo && !onEliminarCiclo && (
             <button
               type="button"
-              onClick={() => {
-                if (window.confirm('¿Deseas cancelar este ciclo activo?')) {
-                  onCancelarCiclo(ciclo.id)
-                }
-              }}
+              onClick={() => onCancelarCiclo(ciclo.id)}
               className="p-1 text-slate-400 hover:text-rose-600 rounded-lg hover:bg-rose-50 transition-colors cursor-pointer"
               title="Cancelar ciclo activo (Solo Admin)"
             >

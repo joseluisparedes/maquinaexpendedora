@@ -29,6 +29,7 @@ import type {
 import { calcularPorcentajesSobrante, calcularReparto, formatearMoneda } from '../utils/calculations'
 import { comprimirImagen } from '../utils/imageHelper'
 import { SelectorRepartoSobrante } from './SelectorRepartoSobrante'
+import { useDialog } from '../context/DialogContext'
 
 interface EditarMovimientoModalProps {
   movimiento: Movimiento | null
@@ -51,6 +52,7 @@ export const EditarMovimientoModal: React.FC<EditarMovimientoModalProps> = ({
   configs = [],
   onGuardarEdicion,
 }) => {
+  const { mostrarAviso } = useDialog()
   const [tipo, setTipo] = useState<'GANAR' | 'COMPRAR'>('GANAR')
   const [fecha, setFecha] = useState('')
   const [descripcion, setDescripcion] = useState('')
@@ -418,7 +420,11 @@ export const EditarMovimientoModal: React.FC<EditarMovimientoModalProps> = ({
       }
       setComprobantes((prev) => [...prev, ...nuevasFotos])
     } catch {
-      alert('Ocurrió un error al procesar las imágenes.')
+      mostrarAviso({
+        tipo: 'error',
+        titulo: 'Error con imagen',
+        mensaje: 'Ocurrió un error al procesar las imágenes.',
+      })
     } finally {
       setCargandoFoto(false)
       e.target.value = ''
@@ -437,7 +443,11 @@ export const EditarMovimientoModal: React.FC<EditarMovimientoModalProps> = ({
     if (tipo === 'GANAR') {
       const ganado = typeof montoGanado === 'number' ? montoGanado : 0
       if (ganado <= 0) {
-        alert('Por favor ingresa un monto válido mayor a 0.')
+        mostrarAviso({
+          tipo: 'alerta',
+          titulo: 'Monto inválido',
+          mensaje: 'Por favor ingresa un monto válido mayor a 0.',
+        })
         return
       }
 
@@ -480,17 +490,29 @@ export const EditarMovimientoModal: React.FC<EditarMovimientoModalProps> = ({
       onClose()
     } else {
       if (errorSobrante) {
-        alert(errorSobrante)
+        mostrarAviso({
+          tipo: 'alerta',
+          titulo: 'Revisa el vuelto',
+          mensaje: errorSobrante,
+        })
         return
       }
 
       if (valorAsignado <= 0 && valorAdicional <= 0 && totalGastadoReal <= 0) {
-        alert('Debes ingresar un monto válido para la compra.')
+        mostrarAviso({
+          tipo: 'alerta',
+          titulo: 'Monto inválido',
+          mensaje: 'Debes ingresar un monto válido para la compra.',
+        })
         return
       }
 
       if (resultadoCompra === 'ADICIONAL' && valorAdicional > 0 && !quienAportoAdicional) {
-        alert('Por favor selecciona quién aportó el dinero extra.')
+        mostrarAviso({
+          tipo: 'alerta',
+          titulo: 'Falta responsable',
+          mensaje: 'Por favor selecciona quién aportó el dinero extra.',
+        })
         return
       }
 
