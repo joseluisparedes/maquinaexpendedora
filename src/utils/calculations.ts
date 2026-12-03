@@ -194,14 +194,10 @@ export function calcularBalance(movimientos: Movimiento[]): BalanceMetricas {
       totalGastado += gastadoReal
       totalAdicionalAportado += adicional
 
-      // El monto total cuando falta dinero afecta la caja (ej. 210 asignado + 40 extra = 250)
-      if (adicional > 0) {
-        saldoCaja -= gastadoReal
-      } else {
-        saldoCaja -= asignado
-        if (mov.destino_sobrante === 'CAJA') {
-          saldoCaja += sobrante
-        }
+      // De la caja solo sale el monto asignado (el adicional proviene del bolsillo del socio)
+      saldoCaja -= asignado
+      if (mov.destino_sobrante === 'CAJA') {
+        saldoCaja += sobrante
       }
 
       if (mov.destino_sobrante === 'CAJA') {

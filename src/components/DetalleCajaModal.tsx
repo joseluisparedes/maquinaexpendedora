@@ -139,14 +139,13 @@ export const DetalleCajaModal: React.FC<DetalleCajaModalProps> = ({
         const asignado = mov.monto_asignado || 0
         const adicional = mov.monto_adicional || 0
         const sobrante = mov.monto_sobrante || 0
-        const gastadoReal = mov.total_gastado ?? Math.max(0, asignado + adicional - sobrante)
 
         let impactoCaja = 0
         let nota: string | undefined
 
         if (adicional > 0) {
-          // Afectación total de la compra (ej: 210 asignado + 40 extra = 250 gastado real)
-          impactoCaja = gastadoReal
+          // De la caja solo salió lo asignado; el adicional fue cubierto por el socio
+          impactoCaja = asignado
           const nombreAporto = partMap.get(mov.quien_aporto_adicional || '')?.nombre || 'Socio'
           
           // Verificar si ya fue devuelto
