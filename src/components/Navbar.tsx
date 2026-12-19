@@ -9,8 +9,6 @@ import {
   Wallet,
   RefreshCw,
   PlusCircle,
-  Cloud,
-  CloudOff,
   ArrowLeft,
   Camera,
   LogOut,
@@ -102,64 +100,52 @@ export const Navbar: React.FC<NavbarProps> = ({
   const mostrarFinanzas = permisos.puede_ganar || permisos.puede_comprar || permisos.puede_ver_dashboard
 
   return (
-    <header className="bg-white border-b border-slate-200 sticky top-0 z-30 shadow-xs">
-      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-        <div className="flex items-center justify-between h-16">
+    <header className="bg-white/95 backdrop-blur-sm border-b border-slate-200/80 sticky top-0 z-30 pt-safe">
+      <div className="max-w-7xl mx-auto px-3 sm:px-6 lg:px-8">
+        <div className="flex items-center justify-between gap-2 h-14 sm:h-16">
           {/* Logo & Marca con botón Volver al Inicio Rápido */}
-          <div className="flex items-center gap-2 sm:gap-3">
+          <div className="flex items-center gap-1.5 sm:gap-2.5 min-w-0">
             <button
+              type="button"
               onClick={onVolverInicio}
-              className="p-1.5 sm:px-2.5 sm:py-1.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold text-xs flex items-center gap-1.5 cursor-pointer transition-colors"
+              className="w-8 h-8 sm:w-auto sm:px-2.5 sm:py-1.5 rounded-xl bg-slate-100 hover:bg-slate-200 active:scale-95 text-slate-700 font-semibold text-xs flex items-center justify-center gap-1.5 cursor-pointer transition-all shrink-0"
               title="Volver a la pantalla de botones rápidos"
+              aria-label="Volver al inicio"
             >
               <ArrowLeft className="w-4 h-4" />
               <span className="hidden sm:inline">Inicio</span>
             </button>
 
-            <div className="w-9 h-9 sm:w-10 sm:h-10 rounded-xl bg-gradient-to-tr from-indigo-600 to-violet-500 flex items-center justify-center text-white shadow-xs">
-              <Coins className="w-5 h-5" />
+            <div className="relative w-8 h-8 sm:w-9 sm:h-9 rounded-xl bg-gradient-to-tr from-indigo-600 to-violet-500 flex items-center justify-center text-white shadow-xs shrink-0">
+              <Coins className="w-4 h-4 sm:w-5 sm:h-5" />
+              <span
+                className={`absolute -bottom-0.5 -right-0.5 w-2.5 h-2.5 rounded-full border-2 border-white ${
+                  conectadoSupabase ? 'bg-emerald-500' : 'bg-slate-400'
+                }`}
+                title={conectadoSupabase ? 'Conectado a Supabase' : 'Modo local'}
+              />
             </div>
-            <div>
-              <div className="flex items-center gap-2">
-                <span className="font-bold text-slate-900 tracking-tight text-sm sm:text-base">
-                  Máquina Expendedora
-                </span>
-                {conectadoSupabase ? (
-                  <span
-                    className="inline-flex items-center gap-1 text-[10px] bg-emerald-50 text-emerald-700 font-bold px-2 py-0.5 rounded-full border border-emerald-200"
-                    title="Conectado y sincronizado con Supabase"
-                  >
-                    <Cloud className="w-3 h-3 text-emerald-600" />
-                    <span className="hidden sm:inline">Supabase</span>
-                  </span>
-                ) : (
-                  <span
-                    className="inline-flex items-center gap-1 text-[10px] bg-slate-100 text-slate-600 font-bold px-2 py-0.5 rounded-full"
-                    title="Operando en almacenamiento local"
-                  >
-                    <CloudOff className="w-3 h-3 text-slate-400" />
-                    <span className="hidden sm:inline">Local</span>
-                  </span>
-                )}
-              </div>
-            </div>
+
+            <span className="font-bold text-slate-900 tracking-tight text-xs sm:text-base truncate">
+              Máquina Expendedora
+            </span>
           </div>
 
           {/* Saldo de Caja, Acciones Rápidas y Usuario */}
-          <div className="flex items-center gap-2 sm:gap-3">
+          <div className="flex items-center gap-1 sm:gap-2 shrink-0">
             {mostrarFinanzas && (
               <button
                 type="button"
                 onClick={onAbrirDetalleCaja}
-                className="flex items-center gap-2 bg-emerald-50 hover:bg-emerald-100/90 active:scale-95 border border-emerald-200/80 px-2 sm:px-3 py-1 sm:py-1.5 rounded-xl shadow-xs transition-all cursor-pointer group"
+                className="flex items-center gap-1.5 bg-emerald-50/90 hover:bg-emerald-100 active:scale-95 border border-emerald-200/80 px-2 sm:px-3 py-1 sm:py-1.5 rounded-xl transition-all cursor-pointer"
                 title="Haz clic para ver el detalle de la caja y sus movimientos"
               >
-                <Wallet className="w-4 h-4 text-emerald-600 group-hover:scale-110 transition-transform" />
+                <Wallet className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-emerald-600 shrink-0" />
                 <div className="text-right">
-                  <p className="text-[9px] uppercase font-bold text-emerald-700 tracking-wider">
+                  <p className="hidden sm:block text-[9px] uppercase font-bold text-emerald-700 tracking-wider leading-none">
                     Caja
                   </p>
-                  <p className="text-xs sm:text-sm font-extrabold text-emerald-800">
+                  <p className="text-[11px] sm:text-sm font-bold text-emerald-800 tabular-nums leading-tight">
                     {formatearMoneda(saldoCaja)}
                   </p>
                 </div>
@@ -171,20 +157,21 @@ export const Navbar: React.FC<NavbarProps> = ({
               <button
                 type="button"
                 onClick={onAbrirDevolucionAportes}
-                className={`relative p-2 rounded-xl transition-all cursor-pointer group active:scale-95 ${
+                className={`relative w-8 h-8 sm:w-9 sm:h-9 rounded-xl flex items-center justify-center transition-all cursor-pointer active:scale-95 ${
                   cantidadAportesPendientes > 0
-                    ? 'bg-amber-100 hover:bg-amber-200 text-amber-900 border border-amber-300 shadow-xs'
-                    : 'bg-slate-100 hover:bg-slate-200 text-slate-500 hover:text-slate-700'
+                    ? 'bg-amber-100 hover:bg-amber-200 text-amber-900 border border-amber-300'
+                    : 'text-slate-500 hover:bg-slate-100 hover:text-slate-700'
                 }`}
                 title={
                   cantidadAportesPendientes > 0
                     ? `Tienes ${cantidadAportesPendientes} aporte(s) pendiente(s) por devolver (+${formatearMoneda(montoAportesPendientes)})`
                     : 'Sin aportes pendientes por devolver'
                 }
+                aria-label="Notificaciones de aportes"
               >
-                <Bell className={`w-5 h-5 ${cantidadAportesPendientes > 0 ? 'text-amber-700 animate-wiggle' : ''}`} />
+                <Bell className={`w-4 h-4 ${cantidadAportesPendientes > 0 ? 'text-amber-700' : ''}`} />
                 {cantidadAportesPendientes > 0 && (
-                  <span className="absolute -top-1 -right-1 flex h-4 min-w-4 px-1 items-center justify-center rounded-full bg-rose-600 text-[10px] font-black text-white shadow-xs">
+                  <span className="absolute top-0.5 right-0.5 flex h-3.5 min-w-3.5 px-0.5 items-center justify-center rounded-full bg-rose-600 text-[9px] font-black text-white">
                     {cantidadAportesPendientes}
                   </span>
                 )}
@@ -194,8 +181,9 @@ export const Navbar: React.FC<NavbarProps> = ({
             {/* Botón Foto Máquina solo para operador */}
             {permisos.puede_foto_maquina && !permisos.puede_ganar && !permisos.puede_comprar && (
               <button
+                type="button"
                 onClick={onAbrirFotoMaquina}
-                className="inline-flex items-center gap-1 px-2.5 py-1.5 sm:px-3 sm:py-2 bg-cyan-600 hover:bg-cyan-700 text-white rounded-xl text-xs sm:text-sm font-semibold shadow-xs transition-colors cursor-pointer"
+                className="inline-flex items-center gap-1 w-8 h-8 sm:w-auto sm:px-3 sm:py-1.5 justify-center bg-cyan-600 hover:bg-cyan-700 active:scale-95 text-white rounded-xl text-xs sm:text-sm font-semibold transition-all cursor-pointer"
                 title="Tomar o subir foto de la máquina"
               >
                 <Camera className="w-4 h-4" />
@@ -203,31 +191,33 @@ export const Navbar: React.FC<NavbarProps> = ({
               </button>
             )}
 
-            {/* Botón Nuevo Movimiento contextual según el ciclo activo */}
+            {/* Botón Nuevo Movimiento contextual según el ciclo activo (en móvil ya existe el FAB inferior) */}
             {(permisos.puede_ganar || permisos.puede_comprar) && (
               <button
+                type="button"
                 onClick={onNuevoMovimiento}
-                className={`inline-flex items-center gap-1.5 px-3 py-1.5 sm:px-3.5 sm:py-2 text-white rounded-xl text-xs sm:text-sm font-bold shadow-sm transition-all cursor-pointer active:scale-95 ${
+                className={`hidden md:inline-flex items-center justify-center gap-1.5 px-3 py-1.5 text-white rounded-xl text-xs sm:text-sm font-bold shadow-xs transition-all cursor-pointer active:scale-95 ${
                   cicloActivo?.tipo === 'ABASTECIMIENTO'
-                    ? 'bg-amber-600 hover:bg-amber-700 shadow-amber-200'
+                    ? 'bg-amber-600 hover:bg-amber-700'
                     : cicloActivo?.tipo === 'GANANCIA'
-                    ? 'bg-emerald-600 hover:bg-emerald-700 shadow-emerald-200'
-                    : 'bg-indigo-600 hover:bg-indigo-700 shadow-indigo-200'
+                    ? 'bg-emerald-600 hover:bg-emerald-700'
+                    : 'bg-indigo-600 hover:bg-indigo-700'
                 }`}
                 title={
                   cicloActivo
                     ? `Registrar movimiento para ciclo ${cicloActivo.codigo}`
                     : 'Registrar movimiento (requiere ciclo activo)'
                 }
+                aria-label="Nuevo movimiento"
               >
                 {cicloActivo?.tipo === 'ABASTECIMIENTO' ? (
                   <>
-                    <ShoppingBag className="w-4 h-4 stroke-[2.5]" />
+                    <ShoppingBag className="w-4 h-4 stroke-[2.3]" />
                     <span className="hidden sm:inline">Comprar</span>
                   </>
                 ) : cicloActivo?.tipo === 'GANANCIA' ? (
                   <>
-                    <TrendingUp className="w-4 h-4 stroke-[2.5]" />
+                    <TrendingUp className="w-4 h-4 stroke-[2.3]" />
                     <span className="hidden sm:inline">Ganar</span>
                   </>
                 ) : (
@@ -240,16 +230,18 @@ export const Navbar: React.FC<NavbarProps> = ({
             )}
 
             {/* Badge de Usuario y Botón de Salir */}
-            <div className="flex items-center gap-1 pl-1 sm:pl-2 border-l border-slate-200">
+            <div className="flex items-center gap-1.5 sm:pl-2 sm:border-l sm:border-slate-200">
               <div className="hidden lg:block text-right text-xs">
                 <p className="font-bold text-slate-800 leading-tight">{usuarioActual.nombre}</p>
                 <p className="text-[10px] text-slate-400 font-medium">{usuarioActual.rol}</p>
               </div>
 
               <button
+                type="button"
                 onClick={onCerrarSesion}
-                className="p-2 rounded-xl bg-slate-100 hover:bg-rose-50 hover:text-rose-600 text-slate-600 transition-colors cursor-pointer"
+                className="w-8 h-8 sm:w-9 sm:h-9 rounded-xl flex items-center justify-center text-slate-400 hover:bg-rose-50 hover:text-rose-600 active:scale-95 transition-all cursor-pointer"
                 title={`Cerrar sesión de ${usuarioActual.nombre}`}
+                aria-label="Cerrar sesión"
               >
                 <LogOut className="w-4 h-4" />
               </button>
